@@ -11,11 +11,14 @@
 
 ![橙光星河桌面预览](docs/preview-desktop.jpg)
 
+![双光团入场：两团光从树脚两侧反向环绕上升，沿途落下的粒子逐渐长成圣诞树](docs/preview-intro.jpg)
+
 <p align="center"><img src="docs/preview-mobile.jpg" width="270" alt="橙光星河手机竖屏预览" /></p>
 
 ## 有什么
 
 - **橙色粒子圣诞树**：约 9.2 万颗星屑组成的圆锥树身、四股金色灯带、树梢星芒与银河星盘；WebGL + Three.js 实时渲染，带轻量 Bloom，无任何外部图片或 3D 模型。
+- **双光团螺旋入场**：两团暖光从树脚两侧出发，反向绕着圣诞树飞升 4.25 圈；它们沿途抛下的粒子在原位落定、逐渐长成整棵树，最后两团光在树梢汇成一枚亮星。入场约 6 秒，可点右上角「跳过入场」、轻点星空跳过；`prefers-reduced-motion` 时会直接显示完整圣诞树。
 - **会呼吸的夜空**：银河缓慢自转、星屑明灭、随机流星、点击星尘、桌面端拖拽旋转/滚轮缩放。手机端会根据文字和按钮的位置自动把树拟合进安全区域。
 - **打字写贺卡**：名字选填，180 字以内；边写边预览，三张信纸可选，写完后以「打字机」节奏展开。支持表单校验、长度计数与 16 字署名上限。
 - **随机捞一张别人的贺卡**：`在银河里捞一张贺卡` 会从所有已共享的来信里随机挑一张；「再捞一张」会避免立刻重复，「不再看这张」只在当前浏览器隐藏。
@@ -65,7 +68,7 @@ npm run preview
 ## 想改成自己的故事
 
 - 文案、署名与「椰蓉 / domi / 然然」：直接改 `index.html` 的 Hero 与弹窗文字；`src/main.js` 里有分享文案。
-- 颜色、粒子数量、树形与摄像机安全区：`src/scene.js` 顶部的调色板与 `addTree` / `addGalaxy` / `#fitMobileCamera`。
+- 颜色、粒子数量、树形、入场轨迹与摄像机安全区：`src/scene.js` 顶部的调色板、`INTRO_DURATION` / `INTRO_TURNS` 与 `clusterAt` / `emissionForTreePoint` / `#fitMobileCamera`。
 - 每张信纸的配色：`src/style.css` 里的 `.wish-card--amber` / `--peach` / `--cream`。
 - 只想要一个完全静态的页面：把 `StarStore` 替换成你的 API 或 `localStorage` 实现即可，界面只依赖它返回的 `cards` / `litCount` / `sync`。
 

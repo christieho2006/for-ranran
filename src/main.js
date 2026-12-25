@@ -42,6 +42,7 @@ const elements = {
   drawBtn: byId('drawBtn'),
   soundToggle: byId('soundToggle'),
   shareBtn: byId('shareBtn'),
+  skipIntroBtn: byId('skipIntroBtn'),
   composeDialog: byId('composeDialog'),
   composeForm: byId('composeForm'),
   nameInput: byId('nameInput'),
@@ -87,6 +88,7 @@ let messageRevealTimer = 0;
 let composeTrigger = null;
 let scene = null;
 let fx = null;
+let introAnnounced = false;
 
 function formatDate(timestamp) {
   const formatter = new Intl.DateTimeFormat('zh-CN', {
@@ -135,14 +137,28 @@ try {
     reducedMotion,
     onFirstFrame: () => document.body.classList.add('is-ready'),
     onBurst: (x, y) => fx?.burst(x, y, { count: 30, power: 1.05 }),
+    onIntroComplete: () => {
+      if (introAnnounced) return;
+      introAnnounced = true;
+      document.body.classList.remove('is-intro');
+      document.body.classList.add('intro-complete');
+      if (reducedMotion) return;
+      const starPosition = scene?.getTopStarScreenPosition() ?? {
+        x: window.innerWidth * 0.665,
+        y: window.innerHeight * 0.14,
+      };
+      fx?.celebrate(starPosition.x, starPosition.y);
+    },
   });
   document.body.classList.add('has-webgl');
+  if (!reducedMotion && !scene.introDone) document.body.classList.add('is-intro');
+  else document.body.classList.add('intro-complete');
   elements.dustCount.textContent = new Intl.NumberFormat('zh-CN').format(scene.particleCount);
   fx = new StarFx(elements.fxCanvas, { reducedMotion });
   fx.start();
 } catch (error) {
   console.warn('WebGL scene could not start', error);
-  document.body.classList.add('no-webgl', 'is-ready');
+  document.body.classList.add('no-webgl', 'is-ready', 'intro-complete');
   elements.dustCount.textContent = '—';
   // The 2D shooting-star layer is optional; the page still works without WebGL.
   try {
@@ -152,6 +168,11 @@ try {
     fx = null;
   }
 }
+
+elements.skipIntroBtn?.addEventListener('click', () => {
+  if (!scene || scene.introDone) return;
+  scene.skipIntro();
+});
 
 function celebrate() {
   scene?.celebrate();
@@ -667,8 +688,8 @@ document.addEventListener('visibilitychange', () => {
 
 reduceMotionQuery.addEventListener?.('change', (event) => {
   reducedMotion = event.matches;
-  scene?.setReducedMotion(reducedMotion);
   if (fx) fx.reducedMotion = reducedMotion;
+  scene?.setReducedMotion(reducedMotion);
   renderCount(lastCountTarget);
 });
 

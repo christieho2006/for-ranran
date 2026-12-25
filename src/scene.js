@@ -10,6 +10,8 @@ const TREE_BASE = -3.05;
 const TREE_HEIGHT = 7.8;
 const TREE_RADIUS = 2.75;
 const STAR_Y = 4.9;
+const INTRO_DURATION = 5.9;
+const INTRO_TURNS = 4.25;
 
 const TREE_PALETTE = [
   ['#983008', 16],
@@ -41,6 +43,85 @@ const GALAXY_HALO_PALETTE = [
 
 function clamp(value, minimum, maximum) {
   return Math.min(maximum, Math.max(minimum, value));
+}
+
+function smoothstep(edge0, edge1, value) {
+  const t = clamp((value - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+function wrapAngle(value) {
+  return ((value % TAU) + TAU) % TAU;
+}
+
+function introEase(progress) {
+  return 0.5 - 0.5 * Math.cos(Math.PI * clamp(progress, 0, 1));
+}
+
+/**
+ * The two lights start at opposite sides of the tree's foot and wind in
+ * opposite directions. 4.25 turns lets them meet at the very top.
+ */
+function clusterAt(s, clusterIndex) {
+  const angle = clusterIndex === 0
+    ? INTRO_TURNS * TAU * s
+    : Math.PI - INTRO_TURNS * TAU * s;
+  const radius = TREE_RADIUS * Math.pow(Math.max(0.001, 1 - s), 0.96) * 1.03 + 0.08;
+  return {
+    angle,
+    radius,
+    x: Math.cos(angle) * radius,
+    y: TREE_BASE + s * (STAR_Y - TREE_BASE),
+    z: Math.sin(angle) * radius,
+  };
+}
+
+/**
+ * A particle is released the next time one of the two lights swirls past its
+ * final angle above the target height. Because both lights interleave, every
+ * point has a pass within ~1/9th of the entrance. The particle then settles
+ * into its place, making the tree grow from its foot towards the star.
+ */
+function emissionForTreePoint(x, y, z, phase) {
+  const targetHeight = clamp((y - TREE_BASE) / TREE_HEIGHT, 0, 1);
+  const targetAngle = wrapAngle(Math.atan2(z, x));
+  let best = Infinity;
+  let bestCluster = 0;
+
+  for (let clusterIndex = 0; clusterIndex < 2; clusterIndex += 1) {
+    const direction = clusterIndex === 0 ? 1 : -1;
+    const start = clusterIndex === 0 ? 0 : Math.PI;
+    const base = wrapAngle(direction * (targetAngle - start)) / (TAU * INTRO_TURNS);
+    for (let pass = 0; pass <= Math.ceil(INTRO_TURNS); pass += 1) {
+      const candidate = base + pass / INTRO_TURNS;
+      if (candidate > 1.0001) break;
+      if (candidate < targetHeight - 0.006) continue;
+      if (candidate < best) {
+        best = candidate;
+        bestCluster = clusterIndex;
+      }
+      break;
+    }
+  }
+
+  let emit;
+  let clusterIndex;
+  if (Number.isFinite(best)) {
+    emit = Math.min(best, 0.92);
+    clusterIndex = bestCluster;
+  } else {
+    // Points higher than the last pass (mostly the halo around the star) wait
+    // for the lights to arrive, then unfold out of the two meeting points.
+    clusterIndex = phase < 0.5 ? 0 : 1;
+    emit = 0.84 + phase * 0.08;
+  }
+
+  const startPoint = clusterAt(emit, clusterIndex);
+  return {
+    emit,
+    birth: [startPoint.x, startPoint.y, startPoint.z],
+    clusterIndex,
+  };
 }
 
 function mulberry32(seed) {
@@ -79,13 +160,15 @@ function unitVector(rng) {
 class PointBatch {
   constructor(rng) {
     this.rng = rng;
+    this.mode = 'ambient';
     this.positions = [];
     this.colors = [];
     this.sizes = [];
     this.phases = [];
     this.twinkles = [];
-    this.scatters = [];
-    this.delays = [];
+    this.births = [];
+    this.emits = [];
+    this.spans = [];
     this.shapes = [];
     this.count = 0;
   }
@@ -99,28 +182,29 @@ class PointBatch {
     twinkle = 0.65,
     shape = 0,
     intensity = 1,
-    delay = this.rng() * 1.25,
-    scatterScale = 0.25,
-    scatterDistance = 8,
-    scatterSpread = 16,
-    scatterY = 0.62,
   }) {
     const rng = this.rng;
+    const phase = rng();
     this.positions.push(x, y, z);
     this.colors.push(color.r * intensity, color.g * intensity, color.b * intensity);
     this.sizes.push(size);
-    this.phases.push(rng());
+    this.phases.push(phase);
     this.twinkles.push(twinkle);
     this.shapes.push(shape);
-    this.delays.push(delay);
 
-    const [dx, dy, dz] = unitVector(rng);
-    const distance = scatterDistance + rng() * scatterSpread;
-    this.scatters.push(
-      x * scatterScale + dx * distance,
-      y * scatterScale + dy * distance * scatterY,
-      z * scatterScale + dz * distance,
-    );
+    if (this.mode === 'tree') {
+      const { emit, birth } = emissionForTreePoint(x, y, z, phase);
+      const span = Math.min(0.07 + phase * 0.05, Math.max(0.035, 0.998 - emit));
+      this.emits.push(emit);
+      this.spans.push(span);
+      this.births.push(...birth);
+    } else {
+      // The galaxy, far stars and sky are already there when the first frame
+      // opens. They fade up through the page and never scatter in.
+      this.emits.push(-1);
+      this.spans.push(0.5);
+      this.births.push(x, y, z);
+    }
     this.count += 1;
   }
 
@@ -131,8 +215,9 @@ class PointBatch {
     geometry.setAttribute('aSize', new THREE.Float32BufferAttribute(this.sizes, 1));
     geometry.setAttribute('aPhase', new THREE.Float32BufferAttribute(this.phases, 1));
     geometry.setAttribute('aTwinkle', new THREE.Float32BufferAttribute(this.twinkles, 1));
-    geometry.setAttribute('aScatter', new THREE.Float32BufferAttribute(this.scatters, 3));
-    geometry.setAttribute('aDelay', new THREE.Float32BufferAttribute(this.delays, 1));
+    geometry.setAttribute('aBirth', new THREE.Float32BufferAttribute(this.births, 3));
+    geometry.setAttribute('aEmit', new THREE.Float32BufferAttribute(this.emits, 1));
+    geometry.setAttribute('aSpan', new THREE.Float32BufferAttribute(this.spans, 1));
     geometry.setAttribute('aShape', new THREE.Float32BufferAttribute(this.shapes, 1));
     const points = new THREE.Points(geometry, material);
     points.frustumCulled = false;
@@ -143,6 +228,7 @@ class PointBatch {
 
 const VERTEX_SHADER = `
 uniform float uTime;
+uniform float uBuild;
 uniform float uPixelScale;
 uniform float uMotion;
 
@@ -150,8 +236,9 @@ attribute vec3 aColor;
 attribute float aSize;
 attribute float aPhase;
 attribute float aTwinkle;
-attribute vec3 aScatter;
-attribute float aDelay;
+attribute vec3 aBirth;
+attribute float aEmit;
+attribute float aSpan;
 attribute float aShape;
 
 varying vec3 vColor;
@@ -159,20 +246,35 @@ varying float vAlpha;
 varying float vShape;
 
 void main() {
-  float progress = clamp((uTime - aDelay) / 2.2, 0.0, 1.0);
-  progress = 1.0 - pow(1.0 - progress, 3.0);
+  float q = clamp((uBuild - aEmit) / aSpan, 0.0, 1.0);
+  if (q <= 0.0001) {
+    vColor = vec3(0.0);
+    vAlpha = 0.0;
+    vShape = 0.0;
+    gl_PointSize = 0.0;
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
 
-  vec3 p = mix(aScatter, position, progress);
+  // A particle peels off a light, curls a little, then settles into its final
+  // place. Once q reaches one, the tree is exactly where it was designed.
+  float settle = q * q * (3.0 - 2.0 * q);
+  vec3 p = mix(aBirth, position, settle);
+  float arc = sin(3.14159265 * q);
+  p.y += arc * 0.09 * uMotion;
+  p.x += arc * cos(aPhase * 25.0) * 0.055 * uMotion;
+  p.z += arc * sin(aPhase * 21.0) * 0.055 * uMotion;
+
   float breathe = sin(uTime * (0.44 + aPhase * 0.34) * uMotion + aPhase * 15.0);
-  p.x += breathe * 0.014 * uMotion * progress;
-  p.y += cos(uTime * (0.31 + aPhase * 0.28) * uMotion + aPhase * 9.0) * 0.019 * uMotion * progress;
+  p.x += breathe * 0.014 * uMotion * settle;
+  p.y += cos(uTime * (0.31 + aPhase * 0.28) * uMotion + aPhase * 9.0) * 0.019 * uMotion * settle;
 
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   float wave = 0.5 + 0.5 * sin(uTime * (0.55 + aTwinkle * 1.1) * uMotion + aPhase * 24.0);
   float twinkle = mix(1.0, 0.52 + 0.78 * wave, aTwinkle);
 
   vColor = aColor;
-  vAlpha = progress * twinkle;
+  vAlpha = smoothstep(0.0, 0.22, q) * twinkle;
   vShape = aShape;
 
   float renderedSize = aSize * uPixelScale / max(-mv.z, 1.0);
@@ -285,6 +387,63 @@ function createTopStarTexture() {
   ctx.fillStyle = core;
   ctx.beginPath();
   ctx.arc(0, 0, 26, 0, TAU);
+  ctx.fill();
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = false;
+  return texture;
+}
+
+function createOrbTexture() {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const center = size / 2;
+  ctx.translate(center, center);
+  ctx.globalCompositeOperation = 'lighter';
+
+  const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, size * 0.5);
+  halo.addColorStop(0, 'rgba(255, 252, 236, 1)');
+  halo.addColorStop(0.06, 'rgba(255, 238, 192, .98)');
+  halo.addColorStop(0.16, 'rgba(255, 191, 100, .7)');
+  halo.addColorStop(0.35, 'rgba(255, 126, 39, .24)');
+  halo.addColorStop(0.65, 'rgba(255, 91, 21, .055)');
+  halo.addColorStop(1, 'rgba(255, 76, 16, 0)');
+  ctx.fillStyle = halo;
+  ctx.fillRect(-center, -center, size, size);
+
+  for (let index = 0; index < 4; index += 1) {
+    ctx.save();
+    ctx.rotate(index * Math.PI / 2 + Math.PI / 4);
+    const length = index % 2 === 0 ? 210 : 145;
+    const ray = ctx.createLinearGradient(-length, 0, length, 0);
+    ray.addColorStop(0, 'rgba(255, 165, 69, 0)');
+    ray.addColorStop(0.27, 'rgba(255, 196, 108, .2)');
+    ray.addColorStop(0.5, 'rgba(255, 249, 230, .92)');
+    ray.addColorStop(0.73, 'rgba(255, 196, 108, .2)');
+    ray.addColorStop(1, 'rgba(255, 165, 69, 0)');
+    ctx.fillStyle = ray;
+    ctx.beginPath();
+    ctx.moveTo(-length, 0);
+    ctx.quadraticCurveTo(0, -13, length, 0);
+    ctx.quadraticCurveTo(0, 13, -length, 0);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const core = ctx.createRadialGradient(0, 0, 0, 0, 0, 67);
+  core.addColorStop(0, 'rgba(255, 255, 247, 1)');
+  core.addColorStop(0.35, 'rgba(255, 246, 216, .95)');
+  core.addColorStop(0.7, 'rgba(255, 195, 107, .32)');
+  core.addColorStop(1, 'rgba(255, 149, 61, 0)');
+  ctx.fillStyle = core;
+  ctx.beginPath();
+  ctx.arc(0, 0, 67, 0, TAU);
   ctx.fill();
 
   const texture = new THREE.CanvasTexture(canvas);
@@ -430,7 +589,6 @@ function addTree(batch, rng) {
       twinkle: 0.9,
       shape: 1,
       intensity: 0.82 + rng() * 0.3,
-      delay: 0.15 + rng() * 0.9,
     });
   }
 
@@ -451,9 +609,6 @@ function addTree(batch, rng) {
       size: 0.013 + rng() * 0.026,
       twinkle: 0.58 + rng() * 0.42,
       intensity: 0.44 + rng() * 0.3,
-      delay: 0.15 + rng() * 1.05,
-      scatterDistance: 4,
-      scatterSpread: 8,
     });
   }
 
@@ -470,8 +625,6 @@ function addTree(batch, rng) {
       twinkle: 0.8,
       shape: rng() > 0.62 ? 1 : 0,
       intensity: 0.52 + rng() * 0.28,
-      scatterDistance: 5,
-      scatterSpread: 9,
     });
   }
 }
@@ -490,9 +643,6 @@ function addGalaxy(batch, rng) {
       size: 0.016 + rng() * 0.036,
       twinkle: 0.35 + rng() * 0.55,
       intensity: 0.45 + rng() * 0.24,
-      scatterDistance: 9,
-      scatterSpread: 20,
-      scatterWidth: 1,
     });
   }
 
@@ -515,9 +665,6 @@ function addGalaxy(batch, rng) {
       size: 0.013 + rng() * 0.025,
       twinkle: 0.38 + rng() * 0.6,
       intensity: 0.4 + rng() * 0.26,
-      scatterDistance: 10,
-      scatterSpread: 23,
-      scatterScale: 0.28,
     });
   }
 
@@ -544,9 +691,6 @@ function addGalaxy(batch, rng) {
       shape: 1,
       twinkle: 0.9,
       intensity: 0.62 + rng() * 0.32,
-      delay: 0.2 + rng() * 1.05,
-      scatterDistance: 12,
-      scatterSpread: 24,
     });
   }
 
@@ -562,9 +706,6 @@ function addGalaxy(batch, rng) {
       size: 0.013 + rng() * 0.028,
       twinkle: 0.35 + rng() * 0.48,
       intensity: 0.28 + rng() * 0.16,
-      scatterDistance: 13,
-      scatterSpread: 28,
-      scatterScale: 0.3,
     });
   }
 }
@@ -590,9 +731,6 @@ function addSky(batch, rng) {
       twinkle: 0.55 + rng() * 0.45,
       shape: rng() > 0.93 ? 1 : 0,
       intensity: 0.32 + rng() * 0.3,
-      delay: rng() * 1.25,
-      scatterDistance: 9,
-      scatterSpread: 24,
     });
   }
 }
@@ -606,11 +744,13 @@ export class StarScene {
     reducedMotion = false,
     onFirstFrame = () => {},
     onBurst = () => {},
+    onIntroComplete = () => {},
   } = {}) {
     this.canvas = canvas;
     this.reducedMotion = reducedMotion;
     this.onBurst = onBurst;
     this.onFirstFrame = onFirstFrame;
+    this.onIntroComplete = onIntroComplete;
     this.firstFrameSent = false;
     this.elapsed = 0;
     this.lastTime = 0;
@@ -625,6 +765,10 @@ export class StarScene {
     this.layoutCache = { width: 1, height: 1, mobile: false };
     this.mobileSafeArea = null;
     this.compactLandscapeArea = null;
+    this.introDone = reducedMotion;
+    this.introCompletedAt = reducedMotion ? -10000 : 0;
+    this.introRaw = reducedMotion ? 1 : 0;
+    this.buildProgress = reducedMotion ? 1 : 0;
 
     this.renderer = new THREE.WebGLRenderer({
       canvas,
@@ -644,6 +788,7 @@ export class StarScene {
 
     this.uniforms = {
       uTime: { value: 0 },
+      uBuild: { value: reducedMotion ? 1 : 0 },
       uPixelScale: { value: 800 },
       uMotion: { value: reducedMotion ? 0.28 : 1 },
     };
@@ -677,6 +822,7 @@ export class StarScene {
     this.galaxySpin.add(this.galaxyPoints);
 
     this.treeBatch = new PointBatch(rng);
+    this.treeBatch.mode = 'tree';
     addTree(this.treeBatch, rng);
     this.treePoints = this.treeBatch.build(this.pointMaterial);
     this.treeGroup.add(this.treePoints);
@@ -706,6 +852,7 @@ export class StarScene {
     this.galaxySpin.add(this.galaxyGlow);
 
     const starTexture = createTopStarTexture();
+    this.starTexture = starTexture;
     this.starSprite = new THREE.Sprite(new THREE.SpriteMaterial({
       map: starTexture,
       transparent: true,
@@ -731,6 +878,39 @@ export class StarScene {
     this.starHaloSprite.scale.setScalar(3.6);
     this.starHaloSprite.renderOrder = 18;
     this.treeGroup.add(this.starHaloSprite);
+
+    this.orbTexture = createOrbTexture();
+    this.clusterOrbs = [0, 1].map((clusterIndex) => {
+      const core = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: this.orbTexture,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthTest: false,
+        depthWrite: false,
+        opacity: 0,
+      }));
+      core.position.set(0, TREE_BASE, 0);
+      core.scale.setScalar(0.01);
+      core.renderOrder = 26;
+      core.visible = false;
+      this.world.add(core);
+
+      const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: this.orbTexture,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthTest: false,
+        depthWrite: false,
+        opacity: 0,
+      }));
+      halo.position.set(0, TREE_BASE, 0);
+      halo.scale.setScalar(0.01);
+      halo.renderOrder = 25;
+      halo.visible = false;
+      this.world.add(halo);
+
+      return { core, halo, clusterIndex };
+    });
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
@@ -780,6 +960,10 @@ export class StarScene {
       this.pointer = null;
       const wasQuick = performance.now() - pointer.startTime < 350;
       if (!pointer.moved && wasQuick) {
+        if (!this.introDone && !this.reducedMotion) {
+          this.skipIntro();
+          return;
+        }
         this.onBurst(event.clientX, event.clientY, 'dust');
       }
     };
@@ -803,6 +987,10 @@ export class StarScene {
     if (this.reducedMotion) {
       this.elapsed = 8;
       this.uniforms.uTime.value = 8;
+      this.uniforms.uBuild.value = 1;
+      this.buildProgress = 1;
+      this.introRaw = 1;
+      this.introDone = true;
     }
   }
 
@@ -854,7 +1042,8 @@ export class StarScene {
     const drawingHeight = height * dpr;
     this.uniforms.uPixelScale.value = drawingHeight / (2 * tanHalf);
     this.bloomPass.setSize(width * dpr, height * dpr);
-    this.bloomPass.strength = mobile ? 0.36 : 0.42;
+    this.bloomBaseStrength = mobile ? 0.36 : 0.42;
+    this.bloomPass.strength = this.bloomBaseStrength;
   }
 
   /**
@@ -932,8 +1121,22 @@ export class StarScene {
     const speed = this.reducedMotion ? 0.34 : 1;
     this.elapsed += delta * speed;
 
+    if (!this.introDone && !this.reducedMotion) {
+      this.introRaw = Math.min(1, this.elapsed / INTRO_DURATION);
+      this.buildProgress = introEase(this.introRaw);
+      if (this.introRaw >= 1) this.#finishIntro(time);
+    } else {
+      this.introRaw = 1;
+      this.buildProgress = 1;
+    }
+    this.uniforms.uBuild.value = this.buildProgress;
+
     const celebration = time < this.celebrateUntil
       ? 1 - (this.celebrateUntil - time) / 1600
+      : 0;
+    const sinceIntro = time - this.introCompletedAt;
+    const introFlare = this.introDone && sinceIntro >= 0 && sinceIntro < 1500
+      ? Math.pow(1 - sinceIntro / 1500, 2.4)
       : 0;
     this.uniforms.uTime.value = this.reducedMotion ? 8 + this.elapsed : this.elapsed;
     this.uniforms.uMotion.value = speed;
@@ -944,15 +1147,51 @@ export class StarScene {
     const sway = this.reducedMotion ? 0 : Math.sin(this.elapsed * 0.13) * 0.022;
     this.world.rotation.y = this.dragRotation + sway;
     this.galaxySpin.rotation.y = this.elapsed * (this.reducedMotion ? 0.01 : 0.028)
-      + celebration * 0.06;
+      + celebration * 0.06 + introFlare * 0.025;
     this.treeGroup.rotation.y = this.reducedMotion ? 0 : Math.sin(this.elapsed * 0.2) * 0.022;
 
+    // Two warm lights climb the cone in opposite directions and leave every
+    // particle behind them. They fade as they meet, handing the light to the
+    // star at the top.
+    const orbAppear = !this.introDone && !this.reducedMotion
+      ? smoothstep(0, 0.06, this.introRaw) * (1 - smoothstep(0.94, 1, this.introRaw))
+      : 0;
+    for (const orb of this.clusterOrbs) {
+      if (orbAppear < 0.008) {
+        orb.core.visible = false;
+        orb.halo.visible = false;
+        continue;
+      }
+      const position = clusterAt(this.buildProgress, orb.clusterIndex);
+      const pulse = 0.95 + 0.055 * Math.sin(this.elapsed * 11 + orb.clusterIndex * 2.3);
+      orb.core.visible = true;
+      orb.halo.visible = true;
+      orb.core.position.set(position.x, position.y, position.z);
+      orb.halo.position.set(position.x, position.y, position.z - 0.03);
+      orb.core.scale.setScalar(Math.max(0.001, 0.8 * pulse * orbAppear));
+      orb.core.material.opacity = 0.96 * orbAppear;
+      orb.halo.scale.setScalar(Math.max(0.001, 2.7 * pulse * orbAppear));
+      orb.halo.material.opacity = 0.19 * orbAppear;
+    }
+
+    const reveal = this.introDone ? 1 : smoothstep(0.78, 0.97, this.buildProgress);
     const starBreath = 1 + 0.035 * Math.sin(this.elapsed * 1.28);
-    this.starSprite.scale.setScalar(1.85 * starBreath + celebration * 0.35);
-    this.starSprite.material.opacity = 0.84 + 0.035 * Math.sin(this.elapsed * 1.1);
-    this.starHaloSprite.scale.setScalar(3.6 * (1 + 0.04 * Math.sin(this.elapsed * 0.7)) + celebration * 0.6);
-    this.starHaloSprite.material.opacity = 0.095 + celebration * 0.06;
-    this.galaxyGlow.material.opacity = 0.53 + 0.04 * Math.sin(this.elapsed * 0.5) + celebration * 0.06;
+    this.starSprite.scale.setScalar(
+      (0.3 + 0.7 * reveal) * 1.85 * starBreath + celebration * 0.35 + introFlare * 0.8,
+    );
+    this.starSprite.material.opacity = clamp(
+      (0.84 + 0.035 * Math.sin(this.elapsed * 1.1)) * reveal + introFlare * 0.12,
+      0,
+      1,
+    );
+    this.starHaloSprite.scale.setScalar(
+      (0.3 + 0.7 * reveal) * 3.6 * (1 + 0.04 * Math.sin(this.elapsed * 0.7))
+      + celebration * 0.6 + introFlare * 1.6,
+    );
+    this.starHaloSprite.material.opacity = 0.095 * reveal + celebration * 0.06 + introFlare * 0.1;
+    this.galaxyGlow.material.opacity = 0.53 + 0.04 * Math.sin(this.elapsed * 0.5)
+      + celebration * 0.06 + introFlare * 0.06;
+    this.bloomPass.strength = this.bloomBaseStrength + introFlare * 0.2 + celebration * 0.08;
 
     if (Math.abs(this.currentZoom - this.targetZoom) > 0.002) {
       this.camera.position.z = this.baseCameraZ + this.currentZoom;
@@ -966,6 +1205,23 @@ export class StarScene {
       this.firstFrameSent = true;
       this.onFirstFrame();
     }
+  }
+
+  #finishIntro(time) {
+    if (this.introDone) return;
+    this.introDone = true;
+    this.introCompletedAt = time;
+    this.introRaw = 1;
+    this.buildProgress = 1;
+    this.uniforms.uBuild.value = 1;
+    this.onIntroComplete?.();
+  }
+
+  skipIntro() {
+    if (this.introDone) return false;
+    this.elapsed = Math.max(this.elapsed, INTRO_DURATION);
+    this.#finishIntro(performance.now());
+    return true;
   }
 
   celebrate() {
@@ -1004,6 +1260,11 @@ export class StarScene {
 
   setReducedMotion(value) {
     this.reducedMotion = value;
+    this.uniforms.uMotion.value = value ? 0.28 : 1;
+    if (value && !this.introDone) {
+      this.elapsed = Math.max(this.elapsed, INTRO_DURATION);
+      this.#finishIntro(performance.now());
+    }
   }
 
   destroy() {
@@ -1019,9 +1280,14 @@ export class StarScene {
     this.galaxyGlow?.geometry.dispose();
     this.galaxyGlow?.material.map?.dispose();
     this.galaxyGlow?.material.dispose();
-    this.starSprite?.material.map?.dispose();
     this.starSprite?.material.dispose();
     this.starHaloSprite?.material.dispose();
+    this.starTexture?.dispose();
+    this.clusterOrbs?.forEach((orb) => {
+      orb.core.material.dispose();
+      orb.halo.material.dispose();
+    });
+    this.orbTexture?.dispose();
     this.galaxyPoints?.geometry.dispose();
     this.treePoints?.geometry.dispose();
     this.skyPoints?.geometry.dispose();
