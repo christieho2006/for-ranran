@@ -113,6 +113,7 @@ npm run preview
 
 - 项目灵感来自 [zwxll/galaxy-christmas-tree](https://github.com/zwxll/galaxy-christmas-tree) 的星河粒子圣诞树。本仓库的代码、粒子造型、界面与贺卡玩法均为重新实现，没有复制原仓库的代码或素材。
 - 中文字体：**Ma Shan Zheng**（已按使用字符子集化）；西文字体：**Cormorant Garamond**。二者均采用 SIL Open Font License 1.1，许可文本在 [`public/licenses/`](public/licenses/)。
+- 贺卡正文、署名、粒子祝福文字与星愿卡内文统一使用系统简洁无衬线字体，避免生僻字回退到手写字体产生混排差异；Ma Shan Zheng 只用于站点标题等固定装饰文字。
 - 无需任何分析脚本、广告、追踪器或第三方运行时 CDN。
 
 ## License

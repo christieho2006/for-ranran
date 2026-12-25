@@ -1218,8 +1218,8 @@ dialog.dialog::backdrop {
   --paper-0: #ffedc8;
   --paper-1: #ffd28b;
   --paper-2: #eda44d;
-  --message-size: clamp(31px, 2.9vw, 40px);
-  --message-leading: 1.6;
+  --message-size: clamp(25px, 2.7vw, 32px);
+  --message-leading: 1.72;
   position: relative;
   isolation: isolate;
   display: flex;
@@ -1279,11 +1279,11 @@ dialog.dialog::backdrop {
   margin: 0 0 25px;
   padding-right: 52px;
   color: var(--muted-ink);
-  font-family: var(--font-latin);
-  font-size: 14px;
+  font-family: var(--font-sans);
+  font-size: 11.5px;
   font-weight: 600;
   line-height: 1.2;
-  letter-spacing: 0.2em;
+  letter-spacing: 0.16em;
   text-transform: uppercase;
 }
 
@@ -1297,11 +1297,11 @@ dialog.dialog::backdrop {
   margin: 0;
   padding: 0 1px 0 0;
   color: var(--ink);
-  font-family: var(--font-hand);
+  font-family: var(--font-sans);
   font-size: var(--message-size);
   font-weight: 400;
   line-height: var(--message-leading);
-  letter-spacing: 0.02em;
+  letter-spacing: 0.035em;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   word-break: break-word;
@@ -1309,25 +1309,26 @@ dialog.dialog::backdrop {
 }
 
 .wish-card:where(:not(.wish-card--viewer)) {
-  --message-size: clamp(26px, 2.08vw, 33px);
+  --message-size: clamp(21px, 1.58vw, 25px);
+  --message-leading: 1.72;
 }
 
 .wish-card--long {
-  --message-size: clamp(23px, 1.86vw, 29px);
-  --message-leading: 1.57;
+  --message-size: clamp(18px, 1.35vw, 22px);
+  --message-leading: 1.72;
 }
 
 .wish-card--very-long {
-  --message-size: clamp(18px, 1.46vw, 22px);
-  --message-leading: 1.6;
+  --message-size: clamp(15px, 1.1vw, 18px);
+  --message-leading: 1.72;
 }
 
 .wish-card__message.is-placeholder {
   color: color-mix(in srgb, var(--ink) 56%, transparent);
-  font-family: var(--font-serif-cn);
-  font-size: clamp(21px, 1.7vw, 27px);
-  letter-spacing: 0.07em;
-  line-height: 1.85;
+  font-family: var(--font-sans);
+  font-size: clamp(18px, 1.5vw, 23px);
+  letter-spacing: 0.04em;
+  line-height: 1.8;
 }
 
 .wish-card__message.is-placeholder::after {
@@ -1348,26 +1349,27 @@ dialog.dialog::backdrop {
   padding-top: 13px;
   border-top: 1px solid color-mix(in srgb, var(--ink) 19%, transparent);
   color: var(--muted-ink);
-  font-family: var(--font-latin);
-  font-size: 14px;
+  font-family: var(--font-sans);
+  font-size: 12px;
   line-height: 1.2;
-  letter-spacing: 0.07em;
+  letter-spacing: 0.02em;
 }
 
 .wish-card__name {
   max-width: 68%;
   overflow-wrap: anywhere;
   color: var(--ink);
-  font-family: var(--font-hand);
-  font-size: 1.55em;
-  line-height: 1.15;
-  letter-spacing: 0.02em;
+  font-family: var(--font-sans);
+  font-size: 1.5em;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0.03em;
 }
 
 .wish-card__footer time {
   flex: none;
   padding-bottom: 0.12em;
-  font-style: italic;
+  font-style: normal;
   white-space: nowrap;
 }
 
@@ -1453,7 +1455,7 @@ dialog.dialog::backdrop {
 .wish-card--viewer {
   min-height: 374px;
   padding: 39px 44px 29px;
-  --message-size: clamp(33px, 3.6vw, 43px);
+  --message-size: clamp(27px, 2.6vw, 34px);
 }
 
 .wish-card--viewer .wish-card__message {
@@ -1461,13 +1463,13 @@ dialog.dialog::backdrop {
 }
 
 .wish-card--viewer.wish-card--long {
-  --message-size: clamp(26px, 2.3vw, 31px);
-  --message-leading: 1.6;
+  --message-size: clamp(21px, 1.92vw, 25px);
+  --message-leading: 1.72;
 }
 
 .wish-card--viewer.wish-card--very-long {
-  --message-size: clamp(20px, 1.72vw, 24px);
-  --message-leading: 1.62;
+  --message-size: clamp(16px, 1.45vw, 20px);
+  --message-leading: 1.72;
 }
 
 .wish-card--viewer .wish-card__seal {
@@ -2036,15 +2038,15 @@ body.no-webgl .footer__hint {
   .wish-card:where(:not(.wish-card--viewer)) {
     min-height: 315px;
     padding: 28px 25px 23px;
-    --message-size: clamp(25px, 6.7vw, 31px);
+    --message-size: clamp(20px, 5.5vw, 25px);
   }
 
   .wish-card:where(:not(.wish-card--viewer)).wish-card--long {
-    --message-size: clamp(22px, 5.7vw, 27px);
+    --message-size: clamp(18px, 4.8vw, 22px);
   }
 
   .wish-card:where(:not(.wish-card--viewer)).wish-card--very-long {
-    --message-size: clamp(17px, 4.6vw, 21px);
+    --message-size: clamp(15px, 3.9vw, 18px);
   }
 
   .card-view {
@@ -2090,15 +2092,15 @@ body.no-webgl .footer__hint {
   .wish-card--viewer {
     min-height: 342px;
     padding: 30px 25px 23px;
-    --message-size: clamp(29px, 8vw, 38px);
+    --message-size: clamp(24px, 6.5vw, 30px);
   }
 
   .wish-card--viewer.wish-card--long {
-    --message-size: clamp(24px, 6.4vw, 29px);
+    --message-size: clamp(20px, 5.2vw, 25px);
   }
 
   .wish-card--viewer.wish-card--very-long {
-    --message-size: clamp(18px, 4.9vw, 22px);
+    --message-size: clamp(16px, 4vw, 19px);
   }
 
   .wish-card--viewer .wish-card__message {

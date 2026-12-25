@@ -200,7 +200,7 @@ export class StarFx {
     offscreen.width = 1200;
     offscreen.height = 520;
     const ctx = offscreen.getContext('2d', { willReadFrequently: true });
-    const fontFor = (size) => `${size}px "Ma Shan Zheng", "Kaiti SC", "STKaiti", serif`;
+    const fontFor = (size) => `600 ${size}px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif`;
     let fontSize = lines.length === 1 ? 170 : 132;
     ctx.font = fontFor(fontSize);
     const measured = Math.max(...lines.map((line) => ctx.measureText(line).width));

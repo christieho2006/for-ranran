@@ -213,9 +213,9 @@ function drawTree(ctx, centerX, baseY, rng) {
 
 function wrapCardMessage(ctx, text, maxWidth, maxHeight) {
   const minFont = 22;
-  for (let fontSize = 68; fontSize >= minFont; fontSize -= 2) {
-    ctx.font = `${fontSize}px "Ma Shan Zheng", "Kaiti SC", "STKaiti", "KaiTi", serif`;
-    const lineHeight = Math.round(fontSize * 1.55);
+  for (let fontSize = 60; fontSize >= minFont; fontSize -= 2) {
+    ctx.font = `500 ${fontSize}px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif`;
+    const lineHeight = Math.round(fontSize * 1.58);
     const lines = [];
     for (const paragraph of text.split('\n')) {
       if (!paragraph) {
@@ -292,7 +292,7 @@ function drawPaperCard(ctx, card, dateText) {
   ctx.stroke();
 
   ctx.fillStyle = palette.muted;
-  ctx.font = '600 25px "Cormorant Garamond", "Times New Roman", serif';
+  ctx.font = '600 19px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
   ctx.fillText('T O   ·   然 然', x + 58, y + 62);
 
   const message = card.message || '';
@@ -309,10 +309,10 @@ function drawPaperCard(ctx, card, dateText) {
 
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = palette.ink;
-  ctx.font = '48px "Ma Shan Zheng", "Kaiti SC", "STKaiti", "KaiTi", serif';
+  ctx.font = '600 34px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
   ctx.fillText(card.name, x + 58, y + height - 24);
   ctx.fillStyle = palette.muted;
-  ctx.font = 'italic 22px "Cormorant Garamond", "Times New Roman", serif';
+  ctx.font = '400 20px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
   ctx.textAlign = 'right';
   ctx.fillText(dateText, x + width - 58, y + height - 25);
   ctx.textAlign = 'left';
