@@ -94,22 +94,22 @@ export class StarFx {
     this.raf = requestAnimationFrame((time) => this.#animate(time));
   }
 
-  #spawnShooter() {
-    const fromLeft = Math.random() > 0.5;
-    const startX = randomBetween(this.width * 0.12, this.width * 0.78);
-    const startY = randomBetween(this.height * 0.07, this.height * 0.28);
-    const direction = fromLeft ? 1 : -1;
-    const speed = randomBetween(520, 760);
-    const angle = randomBetween(0.2, 0.42);
+  #spawnShooter(direction = Math.random() > 0.5 ? 1 : -1) {
+    const startX = direction > 0
+      ? randomBetween(this.width * 0.04, this.width * 0.58)
+      : randomBetween(this.width * 0.38, this.width * 0.96);
+    const startY = randomBetween(this.height * 0.04, this.height * 0.28);
+    const speed = randomBetween(560, 850);
+    const angle = randomBetween(0.2, 0.44);
     this.shooters.push({
       x: startX,
       y: startY,
       vx: Math.cos(angle) * speed * direction,
       vy: Math.sin(angle) * speed,
       age: 0,
-      life: randomBetween(0.72, 1.08),
-      length: randomBetween(100, 180),
-      width: randomBetween(1.1, 2.1),
+      life: randomBetween(0.82, 1.2),
+      length: randomBetween(110, 210),
+      width: randomBetween(1.1, 2.2),
     });
   }
 
@@ -167,13 +167,13 @@ export class StarFx {
     }
   }
 
-  /** Send a shower of shooting stars in quick succession. */
+  /** Send a dense, left-sweeping shower of shooting stars in quick succession. */
   meteorShower(count = 26) {
     const amount = Math.max(4, Math.round(count * (this.reducedMotion ? 0.45 : 1)));
     for (let index = 0; index < amount; index += 1) {
-      const delay = 30 + index * randomBetween(55, 115);
+      const delay = 20 + index * randomBetween(20, 42);
       window.setTimeout(() => {
-        if (this.running) this.#spawnShooter();
+        if (this.running) this.#spawnShooter(-1);
       }, delay);
     }
   }

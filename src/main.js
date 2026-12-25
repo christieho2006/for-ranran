@@ -16,7 +16,7 @@ import {
   pickRandomCard,
   validateDraft,
 } from './lib/star-events.js';
-import { renderWishPoster } from './lib/wish-poster.js';
+import { POSTER_TEMPLATES, renderWishPoster } from './lib/wish-poster.js';
 import { timeMoodForDate, timeMoodLabel } from './lib/time-mood.js';
 import { StarScene } from './scene.js';
 import { EXTRA_RELAYS, PRIMARY_RELAYS, StarStore } from './store.js';
@@ -88,6 +88,7 @@ const elements = {
   posterImage: byId('posterImage'),
   downloadPosterBtn: byId('downloadPosterBtn'),
   posterStatus: byId('posterStatus'),
+  posterTemplates: [...document.querySelectorAll('.poster-template')],
   timeMood: byId('timeMood'),
   giftBtn: byId('giftBtn'),
   giftDialog: byId('giftDialog'),
@@ -122,6 +123,7 @@ let posterUrl = '';
 let posterBlob = null;
 let posterGenerating = false;
 let posterFilename = 'ranran-star-wish.png';
+let posterTemplate = 'village';
 let secretBuffer = '';
 let lastSecretAt = -Infinity;
 let doodleActive = false;
@@ -837,20 +839,22 @@ async function openPoster() {
   try {
     await document.fonts?.load?.('110px "Ma Shan Zheng"', card.message);
     await document.fonts?.ready;
-    const canvas = renderWishPoster({
+    const templateName = POSTER_TEMPLATES[posterTemplate]?.name ?? '雪夜小屋';
+    const canvas = await renderWishPoster({
       card,
       litCount: store.getSnapshot().litCount,
       url: PUBLIC_SITE_URL,
       dateText: formatDate(card.createdAt),
+      template: posterTemplate,
     });
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
     if (!blob) throw new Error('poster blob was empty');
     if (posterUrl) URL.revokeObjectURL(posterUrl);
     posterBlob = blob;
     posterUrl = URL.createObjectURL(blob);
-    posterFilename = `ranran-star-wish-${card.id.slice(0, 6)}.png`;
+    posterFilename = `ranran-star-wish-${posterTemplate}-${card.id.slice(0, 6)}.png`;
     elements.posterImage.src = posterUrl;
-    elements.posterImage.alt = `专属星愿卡，来自${card.name}：${card.message.replace(/\s+/g, ' ').slice(0, 64)}`;
+    elements.posterImage.alt = `专属星愿卡 · ${templateName}，来自${card.name}：${card.message.replace(/\s+/g, ' ').slice(0, 64)}`;
     try {
       await elements.posterImage.decode?.();
     } catch {
@@ -870,6 +874,26 @@ async function openPoster() {
 }
 
 elements.posterBtn.addEventListener('click', openPoster);
+
+function updatePosterTemplateButtons() {
+  elements.posterTemplates.forEach((button) => {
+    const active = button.dataset.posterTemplate === posterTemplate;
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-pressed', String(active));
+  });
+}
+
+for (const button of elements.posterTemplates) {
+  button.addEventListener('click', () => {
+    const next = button.dataset.posterTemplate;
+    if (!next || next === posterTemplate || posterGenerating) return;
+    posterTemplate = next;
+    updatePosterTemplateButtons();
+    if (elements.posterDialog.open) openPoster();
+  });
+}
+
+updatePosterTemplateButtons();
 
 elements.downloadPosterBtn.addEventListener('click', () => {
   if (!posterBlob || !posterUrl) {
@@ -919,7 +943,7 @@ function triggerDomiGift() {
   }
   hideToast();
   openDialog(elements.giftDialog);
-  fx.meteorShower(30);
+  fx.meteorShower(76);
   fx.giftRain(680);
   const starPosition = scene?.getTopStarScreenPosition();
   if (starPosition) fx.celebrate(starPosition.x, starPosition.y);

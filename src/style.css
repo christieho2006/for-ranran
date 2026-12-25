@@ -2870,3 +2870,52 @@ dialog.dialog--gift::backdrop {
     animation: none !important;
   }
 }
+
+/* --------------------------------------------------------------------------
+   Poster template chooser (two supplied red-and-gold backgrounds)
+   -------------------------------------------------------------------------- */
+.poster-templates {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 10px;
+}
+
+.poster-template {
+  min-height: 34px;
+  padding: 6px 15px;
+  border: 1px solid rgba(255, 205, 148, 0.17);
+  border-radius: 999px;
+  color: #c7a785;
+  background: rgba(255, 249, 237, 0.025);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: border-color 0.22s ease, color 0.22s ease, background 0.22s ease;
+}
+
+.poster-template:hover {
+  border-color: rgba(255, 201, 137, 0.4);
+  color: #ffe4c2;
+}
+
+.poster-template.is-active {
+  border-color: rgba(255, 190, 112, 0.64);
+  color: #ffe6c6;
+  background: rgba(255, 163, 76, 0.1);
+}
+
+.poster-template:focus-visible {
+  outline: 2px solid #ffd698;
+  outline-offset: 3px;
+}
+
+@media (max-width: 900px) {
+  .poster-template {
+    min-height: 32px;
+    padding: 6px 13px;
+    font-size: 10.5px;
+  }
+}
