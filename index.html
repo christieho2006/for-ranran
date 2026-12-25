@@ -29,12 +29,18 @@
     <title>橙光星河 · 给然然的圣诞树</title>
     <script type="module" src="/src/main.js"></script>
   </head>
-  <body>
+  <body data-time-mood="dusk">
     <a class="skip-link" href="#hero">跳到星星与贺卡</a>
     <div class="bg-atmosphere" aria-hidden="true"></div>
     <canvas id="scene" aria-hidden="true"></canvas>
     <canvas id="fx" aria-hidden="true"></canvas>
     <div class="vignette" aria-hidden="true"></div>
+    <div class="time-tint" aria-hidden="true">
+      <span class="time-tint__layer time-tint__layer--dawn"></span>
+      <span class="time-tint__layer time-tint__layer--day"></span>
+      <span class="time-tint__layer time-tint__layer--dusk"></span>
+      <span class="time-tint__layer time-tint__layer--night"></span>
+    </div>
     <div class="bottom-fade" aria-hidden="true"></div>
 
     <header class="topbar">
@@ -42,7 +48,10 @@
         <span class="brand__mark" aria-hidden="true">✦</span>
         <span>DOMI <i>×</i> RANRAN</span>
       </a>
-      <p class="topbar__edition">橙光星河 <span aria-hidden="true">·</span> 2026</p>
+      <p class="topbar__edition">
+        橙光星河 <span aria-hidden="true">·</span> 2026
+        <span aria-hidden="true">·</span> <span id="timeMood">暮色</span>
+      </p>
       <div class="topbar__tools">
         <button id="skipIntroBtn" class="skip-intro" type="button" aria-label="跳过入场动画">
           <span class="skip-intro__label">跳过<span class="skip-intro__long">入场</span></span>
@@ -57,6 +66,15 @@
         >
           <span class="sound-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
           <span class="tool__text">声音</span>
+        </button>
+        <button
+          id="trackBtn"
+          class="tool track-tool"
+          type="button"
+          aria-label="切换音乐盒曲目，当前：星海微风"
+        >
+          <span class="track-note" aria-hidden="true">♪</span>
+          <span class="tool__text" id="trackName">星海微风</span>
         </button>
         <button id="shareBtn" class="tool" type="button" aria-label="分享这片星空">
           <span class="share-icon" aria-hidden="true">↗</span>
@@ -100,6 +118,13 @@
             <span class="sync-note__star" aria-hidden="true">✦</span>
             <span id="syncText">正在连接星河…</span>
           </p>
+          <div class="mini-actions" role="group" aria-label="更多玩法">
+            <button id="shakeTreeBtn" class="mini-action" type="button">摇一摇树</button>
+            <button id="constellationBtn" class="mini-action" type="button">星座连线</button>
+            <button id="doodleBtn" class="mini-action" type="button" aria-pressed="false">
+              星尘涂鸦
+            </button>
+          </div>
         </section>
       </section>
     </main>
@@ -190,6 +215,32 @@
             </div>
           </fieldset>
 
+          <fieldset class="ornament-picker">
+            <legend class="field__label">再选一个挂在树上的小挂件</legend>
+            <div class="ornament-options">
+              <label class="ornament-option">
+                <input type="radio" name="ornament" value="star" checked />
+                <span class="ornament-option__box">星芒</span>
+              </label>
+              <label class="ornament-option">
+                <input type="radio" name="ornament" value="bell" />
+                <span class="ornament-option__box">铃铛</span>
+              </label>
+              <label class="ornament-option">
+                <input type="radio" name="ornament" value="snowflake" />
+                <span class="ornament-option__box">雪花</span>
+              </label>
+              <label class="ornament-option">
+                <input type="radio" name="ornament" value="candy" />
+                <span class="ornament-option__box">糖果</span>
+              </label>
+              <label class="ornament-option">
+                <input type="radio" name="ornament" value="bow" />
+                <span class="ornament-option__box">蝴蝶结</span>
+              </label>
+            </div>
+          </fieldset>
+
           <p class="privacy-note">
             <span aria-hidden="true">✦</span>
             贺卡会公开出现在星河里，请别写下隐私信息。
@@ -219,6 +270,7 @@
             <span class="wish-card__seal" aria-hidden="true">✦</span>
           </article>
           <p class="preview-foot">一封不赶时间的信，会一直留在这片星河里。</p>
+          <p class="preview-ornament" id="previewOrnament">树上会挂起 · 星芒</p>
         </aside>
       </div>
     </dialog>
@@ -256,7 +308,10 @@
         <div id="cardFilled" hidden>
           <p class="card-meta">
             <span>从 <strong id="cardTotal">0</strong> 张星河来信中随机捞到</span>
-            <span id="myBadge" class="card-meta__mine" hidden>你写的</span>
+            <span class="card-meta__side">
+              <span id="ornamentNote" class="card-meta__ornament"></span>
+              <span id="myBadge" class="card-meta__mine" hidden>你写的</span>
+            </span>
           </p>
 
           <article id="viewCard" class="wish-card wish-card--amber wish-card--viewer">
@@ -307,6 +362,41 @@
           <button class="btn btn--ghost" type="button" data-close="poster">回到星河</button>
         </div>
         <p class="sr-only" id="posterStatus" role="status" aria-live="polite"></p>
+      </div>
+    </dialog>
+
+    <dialog id="constellationDialog" class="dialog dialog--game" aria-labelledby="constellationTitle">
+      <div class="game-view">
+        <div class="modal__top">
+          <p class="eyebrow modal__eyebrow">
+            CONNECT THE STARS <span aria-hidden="true">·</span> 星座连线
+          </p>
+          <button class="close-btn" type="button" data-close="game" aria-label="关闭星座连线">
+            <span aria-hidden="true">×</span>
+          </button>
+        </div>
+        <h2 class="game-title" id="constellationTitle">
+          把散落的星，<span>连成今晚的星座。</span>
+        </h2>
+        <div class="game-tabs" role="group" aria-label="选择要连成的星座">
+          <button class="game-tab" type="button" data-shape="heart" aria-pressed="true">心形</button>
+          <button class="game-tab" type="button" data-shape="tree" aria-pressed="false">圣诞树</button>
+          <button class="game-tab" type="button" data-shape="star" aria-pressed="false">五角星</button>
+        </div>
+        <div id="constellationBoard" class="constellation-board">
+          <svg class="constellation-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+            <polyline id="constellationLine" points=""></polyline>
+          </svg>
+          <div id="constellationNodes" class="constellation-nodes"></div>
+        </div>
+        <div id="constellationReward" class="constellation-reward" hidden>
+          <p class="constellation-reward__eyebrow">星座已点亮</p>
+          <p id="constellationBlessing" class="constellation-reward__text"></p>
+          <button id="constellationAgainBtn" class="btn btn--primary" type="button">再连一次</button>
+        </div>
+        <p id="constellationHint" class="game-hint" role="status" aria-live="polite">
+          从第 1 颗星开始，按顺序点亮。
+        </p>
       </div>
     </dialog>
 

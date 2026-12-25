@@ -17,12 +17,19 @@ import {
   validateDraft,
 } from './lib/star-events.js';
 import { renderWishPoster } from './lib/wish-poster.js';
+import {
+  constellationLinePoints,
+  getConstellation,
+  pickConstellationBlessing,
+} from './lib/constellations.js';
+import { timeMoodForDate, timeMoodLabel } from './lib/time-mood.js';
 import { StarScene } from './scene.js';
 import { EXTRA_RELAYS, PRIMARY_RELAYS, StarStore } from './store.js';
 
 const byId = (id) => document.getElementById(id);
 const reduceMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 let reducedMotion = reduceMotionQuery.matches;
+let currentTimeMood = timeMoodForDate();
 const isLocalHost = ['localhost', '127.0.0.1', '::1'].includes(window.location.hostname);
 
 const campaign = (() => {
@@ -46,6 +53,8 @@ const elements = {
   writeBtn: byId('writeBtn'),
   drawBtn: byId('drawBtn'),
   soundToggle: byId('soundToggle'),
+  trackBtn: byId('trackBtn'),
+  trackName: byId('trackName'),
   shareBtn: byId('shareBtn'),
   skipIntroBtn: byId('skipIntroBtn'),
   composeDialog: byId('composeDialog'),
@@ -78,14 +87,36 @@ const elements = {
   posterBtn: byId('posterBtn'),
   hideCardBtn: byId('hideCardBtn'),
   emptyWriteBtn: byId('emptyWriteBtn'),
+  ornamentNote: byId('ornamentNote'),
+  previewOrnament: byId('previewOrnament'),
   posterDialog: byId('posterDialog'),
   posterImage: byId('posterImage'),
   downloadPosterBtn: byId('downloadPosterBtn'),
   posterStatus: byId('posterStatus'),
+  timeMood: byId('timeMood'),
+  shakeTreeBtn: byId('shakeTreeBtn'),
+  constellationBtn: byId('constellationBtn'),
+  doodleBtn: byId('doodleBtn'),
+  constellationDialog: byId('constellationDialog'),
+  constellationBoard: byId('constellationBoard'),
+  constellationLine: byId('constellationLine'),
+  constellationNodes: byId('constellationNodes'),
+  constellationReward: byId('constellationReward'),
+  constellationBlessing: byId('constellationBlessing'),
+  constellationHint: byId('constellationHint'),
+  constellationAgainBtn: byId('constellationAgainBtn'),
+  gameTabs: [...document.querySelectorAll('.game-tab')],
   toast: byId('toast'),
 };
 
 const PLACEHOLDER_MESSAGE = '写下第一句话，\n它会在这里发光…';
+const ORNAMENT_LABELS = {
+  star: '星芒',
+  bell: '铃铛',
+  snowflake: '雪花',
+  candy: '糖果',
+  bow: '蝴蝶结',
+};
 
 let currentCard = null;
 let lastShownCardId = null;
@@ -107,6 +138,14 @@ let posterGenerating = false;
 let posterFilename = 'ranran-star-wish.png';
 let secretBuffer = '';
 let lastSecretAt = -Infinity;
+let doodleActive = false;
+let shakeCooldownUntil = 0;
+let lastDeviceShakeAt = 0;
+let deviceMotionBound = false;
+let constellationShapeId = 'heart';
+let constellationProgress = 0;
+let constellationComplete = false;
+let constellationBlessing = '';
 
 function formatDate(timestamp) {
   const formatter = new Intl.DateTimeFormat('zh-CN', {
@@ -119,6 +158,8 @@ function formatDate(timestamp) {
 }
 
 elements.previewDate.textContent = formatDate(Date.now());
+document.body.dataset.timeMood = currentTimeMood;
+elements.timeMood.textContent = timeMoodLabel(currentTimeMood);
 
 // ---------------------------------------------------------------------------
 // Toast: dialogs live in the browser's top layer, so the toast joins whichever
@@ -153,6 +194,7 @@ function hideToast() {
 try {
   scene = new StarScene(elements.sceneCanvas, {
     reducedMotion,
+    timeMood: currentTimeMood,
     onFirstFrame: () => document.body.classList.add('is-ready'),
     onBurst: (x, y) => fx?.burst(x, y, { count: 30, power: 1.05 }),
     onIntroComplete: () => {
@@ -189,6 +231,8 @@ try {
         { duration: 4500 },
       );
     },
+    onDoodleStart: (x, y) => fx?.doodleSegment(x, y, x, y),
+    onDoodleSegment: (x1, y1, x2, y2) => fx?.doodleSegment(x1, y1, x2, y2),
   });
   document.body.classList.add('has-webgl');
   if (!reducedMotion && !scene.introDone) document.body.classList.add('is-intro');
@@ -246,9 +290,10 @@ function updateMobileSafeArea() {
   }
   const copyRect = document.querySelector('.hero__copy').getBoundingClientRect();
   const actionsRect = document.querySelector('.actions').getBoundingClientRect();
+  const topGap = window.innerHeight < 640 ? 30 : 68;
   scene.setMobileSafeArea({
     // Leave room for the star sprite's halo above its projected centre.
-    top: copyRect.bottom + 68,
+    top: copyRect.bottom + topGap,
     bottom: actionsRect.top - 12,
   });
 }
@@ -265,15 +310,38 @@ window.addEventListener('resize', () => {
 const audio = new StarAudio({
   onChange: (enabled) => {
     elements.soundToggle.setAttribute('aria-pressed', String(enabled));
-    elements.soundToggle.setAttribute('aria-label', enabled ? '关闭银河声音' : '打开银河声音');
+    elements.soundToggle.setAttribute(
+      'aria-label',
+      enabled ? '有声，点击关闭银河声音' : '打开银河声音',
+    );
     elements.soundToggle.classList.toggle('is-on', enabled);
     elements.soundToggle.querySelector('.tool__text').textContent = enabled ? '有声' : '声音';
+    document.body.classList.toggle('sound-on', enabled);
+    if (enabled) {
+      elements.trackName.textContent = audio.trackName;
+      elements.trackBtn.setAttribute(
+        'aria-label',
+        `切换音乐盒曲目，当前：${audio.trackName}`,
+      );
+    }
   },
 });
 
 elements.soundToggle.addEventListener('click', async () => {
   const enabled = await audio.toggle();
-  if (enabled) showToast('银河有声了。把声音调小一点，慢慢听。');
+  if (enabled) showToast('银河有声了。点右上角的 ♪ 可以切换音乐盒曲目。');
+});
+
+elements.trackBtn.addEventListener('click', () => {
+  if (!audio.enabled) {
+    showToast('先打开声音，再切换音乐盒曲目。');
+    return;
+  }
+  const name = audio.nextTrack();
+  elements.trackName.textContent = name;
+  elements.trackBtn.setAttribute('aria-label', `切换音乐盒曲目，当前：${name}`);
+  audio.chime('card');
+  showToast(`音乐盒 · ${name}`, { duration: 2200 });
 });
 
 // ---------------------------------------------------------------------------
@@ -335,6 +403,7 @@ function renderState(state) {
   document.body.classList.toggle('has-lit', state.hasLit);
   elements.lightCount.setAttribute('aria-label', `${state.litCount} 个`);
   scene?.setCardLanterns(state.cards);
+  if (window.innerWidth <= 900) window.requestAnimationFrame(updateMobileSafeArea);
 }
 
 function readDraft() {
@@ -342,6 +411,7 @@ function readDraft() {
     name: elements.nameInput.value,
     message: elements.messageInput.value,
     accent: elements.composeForm.querySelector('input[name="accent"]:checked')?.value ?? 'amber',
+    ornament: elements.composeForm.querySelector('input[name="ornament"]:checked')?.value ?? 'star',
   };
 }
 
@@ -362,6 +432,7 @@ function refreshPreview() {
   const message = normalizeMessage(draft.message);
   elements.previewMessage.textContent = message || PLACEHOLDER_MESSAGE;
   elements.previewMessage.classList.toggle('is-placeholder', message.length === 0);
+  elements.previewOrnament.textContent = `树上会挂起 · ${ORNAMENT_LABELS[draft.ornament] ?? '星芒'}`;
   elements.previewCard.className = [
     'wish-card',
     `wish-card--${draft.accent}`,
@@ -410,6 +481,7 @@ function setSubmitting(active, mode = 'card') {
 // Dialog orchestration
 // ---------------------------------------------------------------------------
 function openDialog(dialog, { stack = false } = {}) {
+  if (doodleActive) setDoodleActive(false, { silent: true });
   if (!stack) {
     for (const other of document.querySelectorAll('dialog[open]')) {
       if (other !== dialog) other.close();
@@ -438,7 +510,12 @@ function afterDialogsClosed() {
   }
 }
 
-for (const dialog of [elements.composeDialog, elements.cardDialog, elements.posterDialog]) {
+for (const dialog of [
+  elements.composeDialog,
+  elements.cardDialog,
+  elements.posterDialog,
+  elements.constellationDialog,
+]) {
   dialog.addEventListener('close', afterDialogsClosed);
   dialog.addEventListener('click', (event) => {
     if (event.target === dialog) closeDialog(dialog);
@@ -510,6 +587,7 @@ function setCardDialogFilled(card, { animate = true, flip = false } = {}) {
   elements.myBadge.hidden = !isOwn;
   elements.myBadge.textContent = isOwn ? '你写的' : '';
   elements.cardTotal.textContent = String(store.getSnapshot().cards.length);
+  elements.ornamentNote.textContent = `挂件 · ${ORNAMENT_LABELS[card.ornament] ?? '星芒'}`;
 
   elements.viewCard.className = [
     'wish-card',
@@ -601,6 +679,10 @@ elements.messageInput.addEventListener('input', () => {
 });
 
 elements.composeForm.querySelectorAll('input[name="accent"]').forEach((radio) => {
+  radio.addEventListener('change', refreshPreview);
+});
+
+elements.composeForm.querySelectorAll('input[name="ornament"]').forEach((radio) => {
   radio.addEventListener('change', refreshPreview);
 });
 
@@ -826,6 +908,217 @@ elements.downloadPosterBtn.addEventListener('click', () => {
 });
 
 // ---------------------------------------------------------------------------
+// Time-of-day light, shake-to-rain, star-dust doodles, and the constellation game
+// ---------------------------------------------------------------------------
+function applyTimeMood(mood) {
+  if (!timeMoodLabel(mood) || mood === currentTimeMood) return;
+  currentTimeMood = mood;
+  document.body.dataset.timeMood = mood;
+  elements.timeMood.textContent = timeMoodLabel(mood);
+  scene?.setTimeMood(mood);
+}
+
+function refreshTimeMood({ announce = false } = {}) {
+  const next = timeMoodForDate();
+  if (next === currentTimeMood) return;
+  applyTimeMood(next);
+  if (announce) {
+    showToast(`天色换了颜色 · ${timeMoodLabel(next)}的星河`, { duration: 3600 });
+  }
+}
+
+function triggerTreeShake() {
+  if (!scene) return false;
+  const now = performance.now();
+  if (now < shakeCooldownUntil) return false;
+  if (!scene.introDone) scene.skipIntro();
+  if (!scene.shakeTree()) return false;
+  shakeCooldownUntil = now + 2400;
+  const metrics = scene.getScreenMetrics();
+  fx?.rainFromTree({
+    centerX: (metrics.baseLeft.x + metrics.baseRight.x) / 2,
+    topY: metrics.star.y + 16,
+    baseY: metrics.base.y,
+    halfWidth: Math.abs(metrics.baseRight.x - metrics.baseLeft.x) / 2,
+  });
+  [1, 3, 5].forEach((step, index) => {
+    window.setTimeout(() => audio.chime('lit', step), index * 110);
+  });
+  showToast('树梢摇响了，落下一场星屑雨 ✦', { duration: 3200 });
+  return true;
+}
+
+function enableDeviceMotionShake() {
+  if (deviceMotionBound || typeof window.DeviceMotionEvent === 'undefined') return;
+  const attach = () => {
+    if (deviceMotionBound) return;
+    deviceMotionBound = true;
+    window.addEventListener('devicemotion', (event) => {
+      const acceleration = event.accelerationIncludingGravity ?? event.acceleration;
+      if (!acceleration) return;
+      const force = Math.hypot(
+        acceleration.x ?? 0,
+        acceleration.y ?? 0,
+        acceleration.z ?? 0,
+      );
+      const now = performance.now();
+      if (force > 26 && now - lastDeviceShakeAt > 3500) {
+        lastDeviceShakeAt = now;
+        triggerTreeShake();
+      }
+    });
+  };
+  if (typeof window.DeviceMotionEvent.requestPermission === 'function') {
+    window.DeviceMotionEvent.requestPermission()
+      .then((result) => {
+        if (result === 'granted') attach();
+      })
+      .catch(() => {});
+  } else {
+    attach();
+  }
+}
+
+elements.shakeTreeBtn.addEventListener('click', () => {
+  enableDeviceMotionShake();
+  triggerTreeShake();
+});
+
+function setDoodleActive(active, { silent = false } = {}) {
+  const next = Boolean(active);
+  if (next === doodleActive) return;
+  doodleActive = next;
+  scene?.setDoodleMode(next);
+  elements.doodleBtn.setAttribute('aria-pressed', String(next));
+  elements.doodleBtn.textContent = next ? '结束涂鸦' : '星尘涂鸦';
+  if (next) {
+    if (!silent) {
+      showToast('星尘涂鸦打开了。按住星空，画一条会飘散的星线。', { duration: 4200 });
+    }
+  } else if (!silent) {
+    showToast('星尘涂鸦收好了，画过的星屑会慢慢飘散。', { duration: 2600 });
+  }
+}
+
+elements.doodleBtn.addEventListener('click', () => {
+  if (!doodleActive && !scene) {
+    showToast('这片星空还没亮起来，暂时不能涂鸦。');
+    return;
+  }
+  if (!doodleActive && scene && !scene.introDone) scene.skipIntro();
+  setDoodleActive(!doodleActive);
+});
+
+const constellationState = {
+  get shape() { return getConstellation(constellationShapeId); },
+  get progress() { return constellationProgress; },
+  get complete() { return constellationComplete; },
+};
+
+function updateConstellationBoard() {
+  const shape = getConstellation(constellationShapeId);
+  const nodes = [...elements.constellationNodes.children];
+  nodes.forEach((node, index) => {
+    node.classList.toggle('is-lit', index < constellationProgress);
+    node.classList.toggle('is-next', !constellationComplete && index === constellationProgress);
+    node.disabled = constellationComplete || index < constellationProgress;
+    node.setAttribute(
+      'aria-label',
+      index < constellationProgress ? `第 ${index + 1} 颗星，已点亮` : `第 ${index + 1} 颗星`,
+    );
+  });
+  elements.constellationLine.setAttribute(
+    'points',
+    constellationLinePoints(shape, constellationProgress, constellationComplete),
+  );
+  elements.constellationBoard.classList.toggle('is-complete', constellationComplete);
+  elements.constellationReward.hidden = !constellationComplete;
+  if (constellationComplete) {
+    elements.constellationBlessing.textContent = constellationBlessing;
+    elements.constellationHint.textContent = `你把「${shape.name}」连成了。`;
+  } else if (constellationProgress === 0) {
+    elements.constellationHint.textContent = '从第 1 颗星开始，按顺序点亮。';
+  } else {
+    elements.constellationHint.textContent = `已点亮 ${constellationProgress} / ${shape.nodes.length} 颗，下一颗是 ${constellationProgress + 1} 号。`;
+  }
+}
+
+function renderConstellationShape(shapeId = constellationShapeId) {
+  constellationShapeId = getConstellation(shapeId).id;
+  constellationProgress = 0;
+  constellationComplete = false;
+  constellationBlessing = '';
+  const shape = getConstellation(constellationShapeId);
+  elements.gameTabs.forEach((tab) => {
+    tab.setAttribute('aria-pressed', String(tab.dataset.shape === shape.id));
+  });
+  elements.constellationNodes.replaceChildren(...shape.nodes.map(([x, y], index) => {
+    const node = document.createElement('button');
+    node.type = 'button';
+    node.className = 'star-node';
+    node.style.left = `${x}%`;
+    node.style.top = `${y}%`;
+    node.dataset.index = String(index);
+    node.textContent = String(index + 1);
+    node.setAttribute('aria-label', `第 ${index + 1} 颗星`);
+    return node;
+  }));
+  elements.constellationBoard.classList.remove('is-complete', 'is-wrong');
+  updateConstellationBoard();
+}
+
+elements.constellationNodes.addEventListener('click', (event) => {
+  const node = event.target.closest('.star-node');
+  if (!node || node.disabled || constellationComplete) return;
+  const index = Number(node.dataset.index);
+  const shape = getConstellation(constellationShapeId);
+  if (index === constellationProgress) {
+    constellationProgress += 1;
+    if (constellationProgress === shape.nodes.length) {
+      constellationComplete = true;
+      constellationBlessing = pickConstellationBlessing(shape);
+      audio.chime('heart');
+    } else {
+      audio.chime('lit', index + 1);
+    }
+    updateConstellationBoard();
+    return;
+  }
+  constellationProgress = 0;
+  constellationComplete = false;
+  constellationBlessing = '';
+  elements.constellationBoard.classList.remove('is-wrong');
+  void elements.constellationBoard.offsetWidth;
+  elements.constellationBoard.classList.add('is-wrong');
+  window.setTimeout(() => elements.constellationBoard.classList.remove('is-wrong'), 420);
+  updateConstellationBoard();
+  elements.constellationHint.textContent = '顺序不对，星线重新连吧。从第 1 颗星开始。';
+  audio.chime('close');
+});
+
+for (const tab of elements.gameTabs) {
+  tab.addEventListener('click', () => {
+    renderConstellationShape(tab.dataset.shape);
+    audio.chime('card');
+  });
+}
+
+elements.constellationAgainBtn.addEventListener('click', () => {
+  renderConstellationShape();
+  elements.constellationNodes.querySelector('.star-node')?.focus({ preventScroll: true });
+});
+
+function openConstellationGame(shapeId = constellationShapeId) {
+  renderConstellationShape(shapeId);
+  openDialog(elements.constellationDialog);
+  audio.chime('open');
+}
+
+elements.constellationBtn.addEventListener('click', () => openConstellationGame());
+
+renderConstellationShape('heart');
+
+// ---------------------------------------------------------------------------
 // Share and sound-adjacent chores
 // ---------------------------------------------------------------------------
 elements.shareBtn.addEventListener('click', async () => {
@@ -870,8 +1163,14 @@ store.load().catch((error) => {
 window.setInterval(() => {
   if (document.visibilityState === 'visible') store.refresh();
 }, 45000);
+window.setInterval(() => {
+  refreshTimeMood({ announce: true });
+}, 60000);
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') store.refresh();
+  if (document.visibilityState === 'visible') {
+    store.refresh();
+    refreshTimeMood({ announce: true });
+  }
 });
 
 reduceMotionQuery.addEventListener?.('change', (event) => {
@@ -923,7 +1222,14 @@ if (['localhost', '127.0.0.1', '::1'].includes(window.location.hostname)) {
     openRandomCard,
     openCardById,
     openPoster,
+    openConstellationGame,
+    setDoodleActive,
+    triggerTreeShake,
+    applyTimeMood,
+    constellationState,
     drawCardWithMeteor,
+    get currentTimeMood() { return currentTimeMood; },
+    get doodleActive() { return doodleActive; },
     get currentCard() { return currentCard; },
   };
 }

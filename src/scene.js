@@ -13,6 +13,13 @@ const STAR_Y = 4.9;
 const INTRO_DURATION = 5.9;
 const INTRO_TURNS = 4.25;
 
+const TIME_BACKGROUNDS = {
+  dawn: '#120a12',
+  day: '#0b0806',
+  dusk: '#0b0502',
+  night: '#040817',
+};
+
 const TREE_PALETTE = [
   ['#983008', 16],
   ['#c8430e', 20],
@@ -652,6 +659,151 @@ function createLanternTexture() {
   return texture;
 }
 
+function createOrnamentTexture(kind) {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const center = size / 2;
+  ctx.translate(center, center);
+  ctx.globalCompositeOperation = 'lighter';
+
+  const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, 250);
+  halo.addColorStop(0, 'rgba(255, 248, 228, .5)');
+  halo.addColorStop(0.15, 'rgba(255, 213, 136, .28)');
+  halo.addColorStop(0.38, 'rgba(255, 148, 61, .1)');
+  halo.addColorStop(0.68, 'rgba(255, 108, 31, .04)');
+  halo.addColorStop(1, 'rgba(255, 100, 28, 0)');
+  ctx.fillStyle = halo;
+  ctx.fillRect(-center, -center, size, size);
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.shadowColor = 'rgba(255, 176, 80, .95)';
+  ctx.shadowBlur = 24;
+  ctx.strokeStyle = 'rgba(255, 236, 200, .96)';
+  ctx.fillStyle = 'rgba(39, 19, 9, .68)';
+  ctx.lineWidth = 13;
+
+  if (kind === 'bell') {
+    ctx.beginPath();
+    ctx.arc(0, -128, 27, 0, TAU);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-22, -96);
+    ctx.bezierCurveTo(-46, -62, -46, -9, -68, 36);
+    ctx.bezierCurveTo(-83, 62, -111, 82, -120, 96);
+    ctx.lineTo(120, 96);
+    ctx.bezierCurveTo(111, 82, 83, 62, 68, 36);
+    ctx.bezierCurveTo(46, -9, 46, -62, 22, -96);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(0, 98, 122, 17, 0, 0, TAU);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 128, 21, 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+  } else if (kind === 'snowflake') {
+    ctx.lineWidth = 12;
+    for (let arm = 0; arm < 6; arm += 1) {
+      ctx.save();
+      ctx.rotate((arm * TAU) / 6);
+      ctx.beginPath();
+      ctx.moveTo(0, -30);
+      ctx.lineTo(0, -168);
+      for (const branchY of [-92, -130]) {
+        const length = branchY === -92 ? 32 : 22;
+        ctx.moveTo(0, branchY);
+        ctx.lineTo(-length, branchY - length * 0.72);
+        ctx.moveTo(0, branchY);
+        ctx.lineTo(length, branchY - length * 0.72);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.beginPath();
+    ctx.arc(0, 0, 22, 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+  } else if (kind === 'candy') {
+    ctx.save();
+    ctx.rotate(-0.32);
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(side * 58, -18);
+      ctx.lineTo(side * 136, -62);
+      ctx.lineTo(side * 136, 62);
+      ctx.lineTo(side * 58, 18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 66, 50, 0, 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 62, 46, 0, 0, TAU);
+    ctx.clip();
+    ctx.lineWidth = 13;
+    for (let x = -108; x <= 110; x += 38) {
+      ctx.beginPath();
+      ctx.moveTo(x - 52, -80);
+      ctx.lineTo(x + 40, 80);
+      ctx.stroke();
+    }
+    ctx.restore();
+    ctx.restore();
+  } else if (kind === 'bow') {
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(side * 22, 20);
+      ctx.bezierCurveTo(side * 54, 76, side * 62, 110, side * 100, 152);
+      ctx.lineTo(side * 112, 100);
+      ctx.bezierCurveTo(side * 85, 67, side * 60, 40, side * 36, 10);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.bezierCurveTo(side * 40, -108, side * 150, -110, side * 134, -2);
+      ctx.bezierCurveTo(side * 124, 75, side * 46, 64, 0, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(0, 0, 24, 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = false;
+  return texture;
+}
+
+function createOrnamentTextures() {
+  return {
+    star: createLanternTexture(),
+    bell: createOrnamentTexture('bell'),
+    snowflake: createOrnamentTexture('snowflake'),
+    candy: createOrnamentTexture('candy'),
+    bow: createOrnamentTexture('bow'),
+  };
+}
+
 function createGalaxyTexture() {
   const size = 1024;
   const canvas = document.createElement('canvas');
@@ -1034,6 +1186,9 @@ export class StarScene {
     onIntroComplete = () => {},
     onLanternClick = () => {},
     onStarTripleTap = () => {},
+    onDoodleStart = () => {},
+    onDoodleSegment = () => {},
+    timeMood = 'dusk',
   } = {}) {
     this.canvas = canvas;
     this.reducedMotion = reducedMotion;
@@ -1042,6 +1197,8 @@ export class StarScene {
     this.onIntroComplete = onIntroComplete;
     this.onLanternClick = onLanternClick;
     this.onStarTripleTap = onStarTripleTap;
+    this.onDoodleStart = onDoodleStart;
+    this.onDoodleSegment = onDoodleSegment;
     this.firstFrameSent = false;
     this.elapsed = 0;
     this.lastTime = 0;
@@ -1064,6 +1221,11 @@ export class StarScene {
     this.goldenSnowStart = 0;
     this.goldenSnowUntil = 0;
     this.celebrateUntil = 0;
+    this.doodleMode = false;
+    this.shakeStart = 0;
+    this.shakeEnd = 0;
+    this.shakeCooldownUntil = 0;
+    this.timeMood = TIME_BACKGROUNDS[timeMood] ? timeMood : 'dusk';
     this.layoutCache = { width: 1, height: 1, mobile: false };
     this.mobileSafeArea = null;
     this.compactLandscapeArea = null;
@@ -1079,13 +1241,15 @@ export class StarScene {
       powerPreference: 'high-performance',
       preserveDrawingBuffer: false,
     });
-    this.renderer.setClearColor('#050302', 1);
+    this.backgroundCurrent = new THREE.Color(TIME_BACKGROUNDS[this.timeMood]);
+    this.backgroundTarget = this.backgroundCurrent.clone();
+    this.renderer.setClearColor(this.backgroundCurrent, 1);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.toneMappingExposure = 1.0;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#050302');
+    this.scene.background = this.backgroundCurrent;
     this.camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 120);
 
     this.uniforms = {
@@ -1210,7 +1374,8 @@ export class StarScene {
     this.treeGroup.add(this.starHaloSprite);
 
     this.orbTexture = createOrbTexture();
-    this.lanternTexture = createLanternTexture();
+    this.ornamentTextures = createOrnamentTextures();
+    this.lanternTexture = this.ornamentTextures.star;
     this.clusterOrbs = [0, 1].map((clusterIndex) => {
       const core = new THREE.Sprite(new THREE.SpriteMaterial({
         map: this.orbTexture,
@@ -1266,7 +1431,7 @@ export class StarScene {
     this.boundPointerDown = (event) => {
       if (event.pointerType === 'mouse' && event.button !== 0) return;
       const now = performance.now();
-      this.pointers.set(event.pointerId, {
+      const pointer = {
         id: event.pointerId,
         x: event.clientX,
         y: event.clientY,
@@ -1277,11 +1442,18 @@ export class StarScene {
         pointerType: event.pointerType,
         moved: false,
         fromPinch: false,
-      });
+        doodle: false,
+      };
+      this.pointers.set(event.pointerId, pointer);
       try {
         this.canvas.setPointerCapture(event.pointerId);
       } catch {
         // Pointer capture is a nice-to-have, not required for rotation.
+      }
+      if (this.doodleMode && this.pointers.size === 1) {
+        pointer.doodle = true;
+        pointer.moved = true;
+        this.onDoodleStart?.(event.clientX, event.clientY);
       }
       if (this.pointers.size === 2) {
         const [first, second] = [...this.pointers.values()];
@@ -1300,7 +1472,9 @@ export class StarScene {
       }
       this.hoveredLanternId = null;
       this.hoverTopStar = false;
-      if (this.pointers.size === 1) this.canvas.style.cursor = 'grabbing';
+      if (this.pointers.size === 1) {
+        this.canvas.style.cursor = this.doodleMode ? 'crosshair' : 'grabbing';
+      }
     };
     this.boundPointerMove = (event) => {
       const pointer = this.pointers.get(event.pointerId);
@@ -1311,6 +1485,8 @@ export class StarScene {
       const now = performance.now();
       const seconds = Math.max(0.008, (now - pointer.lastMoveTime) / 1000);
       pointer.lastMoveTime = now;
+      const previousX = pointer.x;
+      const previousY = pointer.y;
       const deltaX = event.clientX - pointer.x;
       pointer.x = event.clientX;
       pointer.y = event.clientY;
@@ -1326,6 +1502,10 @@ export class StarScene {
         return;
       }
       if (pointer.fromPinch) return;
+      if (pointer.doodle && this.pointers.size === 1) {
+        this.onDoodleSegment?.(previousX, previousY, pointer.x, pointer.y);
+        return;
+      }
 
       if (this.pointers.size === 1) {
         const turn = deltaX * 0.0028;
@@ -1348,7 +1528,7 @@ export class StarScene {
         } else {
           this.hoveredLanternId = null;
           this.hoverTopStar = false;
-          this.canvas.style.cursor = 'grab';
+          this.canvas.style.cursor = this.doodleMode ? 'crosshair' : 'grab';
         }
       }
     };
@@ -1361,10 +1541,11 @@ export class StarScene {
       if (this.pointers.size > 0) return;
       this.hoveredLanternId = null;
       this.hoverTopStar = false;
-      this.canvas.style.cursor = 'grab';
+      this.canvas.style.cursor = this.doodleMode ? 'crosshair' : 'grab';
     };
     this.boundDoubleClick = (event) => {
       event.preventDefault();
+      if (this.doodleMode) return;
       this.resetView();
     };
     this.boundWheel = (event) => {
@@ -1390,6 +1571,12 @@ export class StarScene {
 
   #updateHover(x, y) {
     if (this.pointers.size > 0) return;
+    if (this.doodleMode) {
+      this.hoverTopStar = false;
+      this.hoveredLanternId = null;
+      this.canvas.style.cursor = 'crosshair';
+      return;
+    }
     const star = this.#isTopStarHit(x, y);
     const lantern = star ? null : this.findLanternAt(x, y);
     this.hoverTopStar = star;
@@ -1535,7 +1722,7 @@ export class StarScene {
    */
   #fitMobileCamera(topTarget, bottomTarget, {
     minTopFraction = 0.36,
-    maxTopFraction = 0.54,
+    maxTopFraction = 0.62,
   } = {}) {
     const height = this.layoutCache.height;
     const camera = this.camera;
@@ -1594,12 +1781,42 @@ export class StarScene {
     this.resize();
   }
 
+  setDoodleMode(enabled) {
+    const next = Boolean(enabled);
+    if (next === this.doodleMode) return next;
+    this.doodleMode = next;
+    this.pointers.clear();
+    this.pinch = null;
+    this.rotationVelocity = 0;
+    this.hoveredLanternId = null;
+    this.hoverTopStar = false;
+    this.canvas.style.cursor = next ? 'crosshair' : 'grab';
+    return next;
+  }
+
+  shakeTree() {
+    const now = performance.now();
+    if (!this.introDone || now < this.shakeCooldownUntil) return false;
+    this.shakeStart = now;
+    this.shakeEnd = now + 1500;
+    this.shakeCooldownUntil = now + 2400;
+    return true;
+  }
+
+  setTimeMood(mood) {
+    if (!TIME_BACKGROUNDS[mood]) return;
+    this.timeMood = mood;
+    this.backgroundTarget.set(TIME_BACKGROUNDS[mood]);
+  }
+
   /**
    * Each shared greeting is also a small pulsing light on the tree. The
    * position only depends on the event id, so it stays fixed on every visit.
    */
   setCardLanterns(cards = []) {
-    const signature = cards.map((card) => card.id).join('|');
+    const signature = cards
+      .map((card) => `${card.id}:${card.ornament ?? 'star'}:${card.accent}`)
+      .join('|');
     if (signature === this.lanternSignature) return;
     const previousIds = new Set(this.cardLanterns.map((lantern) => lantern.card.id));
     for (const lantern of this.cardLanterns) {
@@ -1619,8 +1836,10 @@ export class StarScene {
     this.cardLanterns = cards.map((card, index) => {
       const transform = lanternTransformFor(card);
       const phase = hashString(`${card.id}:phase`) / 4294967295;
+      const ornament = card.ornament ?? 'star';
+      const baseScale = transform.baseScale * (ornament === 'star' ? 1 : 1.16);
       const material = new THREE.SpriteMaterial({
-        map: this.lanternTexture,
+        map: this.ornamentTextures[ornament] ?? this.lanternTexture,
         color: new THREE.Color(colors[card.accent] ?? colors.amber),
         transparent: true,
         blending: THREE.AdditiveBlending,
@@ -1630,7 +1849,7 @@ export class StarScene {
       });
       const sprite = new THREE.Sprite(material);
       sprite.position.set(transform.x, transform.y, transform.z);
-      sprite.scale.setScalar(transform.baseScale);
+      sprite.scale.setScalar(baseScale);
       sprite.visible = false;
       sprite.renderOrder = 9;
       this.treeGroup.add(sprite);
@@ -1640,7 +1859,7 @@ export class StarScene {
         card,
         sprite,
         material,
-        baseScale: transform.baseScale,
+        baseScale,
         emit,
         phase,
         bornAt: this.introDone && isNew ? now + index * 28 : 0,
@@ -1678,6 +1897,16 @@ export class StarScene {
     this.lastTime = time;
     const speed = this.reducedMotion ? 0.34 : 1;
     this.elapsed += delta * speed;
+
+    const backgroundDelta = (this.backgroundCurrent.r - this.backgroundTarget.r) ** 2
+      + (this.backgroundCurrent.g - this.backgroundTarget.g) ** 2
+      + (this.backgroundCurrent.b - this.backgroundTarget.b) ** 2;
+    if (backgroundDelta > 1e-8) {
+      if (this.reducedMotion) this.backgroundCurrent.copy(this.backgroundTarget);
+      else this.backgroundCurrent.lerp(this.backgroundTarget, 1 - Math.exp(-delta * 1.25));
+      this.scene.background.copy(this.backgroundCurrent);
+      this.renderer.setClearColor(this.backgroundCurrent, 1);
+    }
 
     if (!this.introDone && !this.reducedMotion) {
       this.introRaw = Math.min(1, this.elapsed / INTRO_DURATION);
@@ -1727,6 +1956,20 @@ export class StarScene {
     this.galaxySpin.rotation.y = this.elapsed * (this.reducedMotion ? 0.01 : 0.028)
       + celebration * 0.06 + introFlare * 0.025;
     this.treeGroup.rotation.y = this.reducedMotion ? 0 : Math.sin(this.elapsed * 0.2) * 0.022;
+    let shakeRoll = 0;
+    let shakeX = 0;
+    let shakeLift = 0;
+    if (!this.reducedMotion && time >= this.shakeStart && time < this.shakeEnd) {
+      const shakeProgress = (time - this.shakeStart) / (this.shakeEnd - this.shakeStart);
+      const envelope = Math.pow(Math.sin(Math.PI * shakeProgress), 0.7);
+      const wobble = Math.sin(shakeProgress * Math.PI * 2 * 4.2);
+      shakeRoll = wobble * envelope * 0.072;
+      shakeX = wobble * envelope * 0.15;
+      shakeLift = Math.sin(shakeProgress * Math.PI * 2 * 8.4) * envelope * 0.038;
+    }
+    this.treeGroup.rotation.z = shakeRoll;
+    this.treeGroup.position.x = shakeX;
+    this.treeGroup.position.y = shakeLift;
 
     // Two warm lights climb the cone in opposite directions and leave every
     // particle behind them. They fade as they meet, handing the light to the
@@ -1935,7 +2178,7 @@ export class StarScene {
       orb.halo.material.dispose();
     });
     this.orbTexture?.dispose();
-    this.lanternTexture?.dispose();
+    Object.values(this.ornamentTextures ?? {}).forEach((texture) => texture.dispose());
     this.cardLanterns?.forEach((lantern) => lantern.material.dispose());
     this.rippleGeometry?.dispose();
     this.ripples?.forEach((ripple) => ripple.material.dispose());

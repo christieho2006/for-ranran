@@ -7,6 +7,8 @@ export const MAX_NAME = 16;
 export const MAX_MESSAGE = 180;
 export const DEFAULT_NAME = '匿名的椰蓉';
 export const ACCENTS = ['amber', 'peach', 'cream'];
+export const ORNAMENTS = ['star', 'bell', 'snowflake', 'candy', 'bow'];
+export const DEFAULT_ORNAMENT = 'star';
 
 export function charLength(value) {
   return Array.from(value).length;
@@ -41,10 +43,16 @@ export function normalizeMessage(value) {
  * Validate a greeting before it is signed and sent to the star relays.
  * Returns normalized values so the preview and the published event agree.
  */
-export function validateDraft({ name = '', message = '', accent = 'amber' } = {}) {
+export function validateDraft({
+  name = '',
+  message = '',
+  accent = 'amber',
+  ornament = DEFAULT_ORNAMENT,
+} = {}) {
   const normalizedName = normalizeName(name);
   const normalizedMessage = normalizeMessage(message);
   const normalizedAccent = ACCENTS.includes(accent) ? accent : 'amber';
+  const normalizedOrnament = ORNAMENTS.includes(ornament) ? ornament : DEFAULT_ORNAMENT;
   const errors = {};
 
   if (normalizedName && charLength(normalizedName) > MAX_NAME) {
@@ -63,6 +71,7 @@ export function validateDraft({ name = '', message = '', accent = 'amber' } = {}
       name: normalizedName || DEFAULT_NAME,
       message: normalizedMessage,
       accent: normalizedAccent,
+      ornament: normalizedOrnament,
     },
   };
 }
@@ -74,6 +83,7 @@ export function makeCardPayload(draft) {
     name: draft.name,
     message: draft.message,
     accent: draft.accent,
+    ornament: ORNAMENTS.includes(draft.ornament) ? draft.ornament : DEFAULT_ORNAMENT,
   };
 }
 
@@ -121,6 +131,7 @@ export function parseStarEvent(event, campaign = CAMPAIGN_TAG) {
   const name = normalizeName(payload.name);
   const message = normalizeMessage(payload.message);
   const accent = ACCENTS.includes(payload.accent) ? payload.accent : 'amber';
+  const ornament = ORNAMENTS.includes(payload.ornament) ? payload.ornament : DEFAULT_ORNAMENT;
   if (name && charLength(name) > MAX_NAME) return null;
   if (charLength(message) < 2 || charLength(message) > MAX_MESSAGE) return null;
 
@@ -129,6 +140,7 @@ export function parseStarEvent(event, campaign = CAMPAIGN_TAG) {
     name: name || DEFAULT_NAME,
     message,
     accent,
+    ornament,
   };
 }
 

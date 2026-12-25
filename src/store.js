@@ -232,6 +232,7 @@ export class StarStore {
         name: item.name,
         message: item.message,
         accent: item.accent,
+        ornament: item.ornament,
       });
       if (!validation.ok) continue;
       this.events.set(item.id, {

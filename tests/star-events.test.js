@@ -38,6 +38,7 @@ test('name is optional and whitespace is normalized', () => {
     name: '小 星',
     message: '然然，圣诞快乐！',
     accent: 'amber',
+    ornament: 'star',
   });
   assert.equal(validateDraft({ message: '圣诞快乐' }).value.name, DEFAULT_NAME);
 });
@@ -75,7 +76,21 @@ test('a complete card event is parsed into safe renderable data', () => {
   assert.equal(card.name, '椰蓉');
   assert.equal(card.message, '愿你被星星温柔照亮。');
   assert.equal(card.accent, 'peach');
+  assert.equal(card.ornament, 'star');
   assert.equal(card.createdAt, 1790000000000);
+});
+
+test('ornament choices are validated and older cards default to a star', () => {
+  assert.equal(validateDraft({ message: '圣诞快乐', ornament: 'bell' }).value.ornament, 'bell');
+  assert.equal(validateDraft({ message: '圣诞快乐', ornament: 'not-a-shape' }).value.ornament, 'star');
+
+  const bellCard = parseStarEvent(event(
+    makeCardPayload({ name: 'A', message: '圣诞快乐', accent: 'amber', ornament: 'snowflake' }),
+  ));
+  assert.equal(bellCard.ornament, 'snowflake');
+
+  const legacy = event({ v: 1, type: 'card', name: 'A', message: '圣诞快乐', accent: 'amber' });
+  assert.equal(parseStarEvent(legacy).ornament, 'star');
 });
 
 test('light events are accepted without needing a name or message', () => {
@@ -112,4 +127,3 @@ test('random card selection avoids an immediate repeat when possible', () => {
   assert.equal(pickRandomCard([{ id: 'only' }], 'only', () => 0).id, 'only');
   assert.equal(pickRandomCard([], null, () => 0), null);
 });
-

@@ -62,6 +62,8 @@ export class StarFx {
     this.firework = null;
     this.deliveries = [];
     this.heartBursts = [];
+    this.treeRain = [];
+    this.doodles = [];
     this.glowCache = new Map();
     this.width = window.innerWidth;
     this.height = window.innerHeight;
@@ -138,6 +140,92 @@ export class StarFx {
       });
     }
     if (this.dust.length > 520) this.dust.splice(0, this.dust.length - 520);
+  }
+
+  /**
+   * A gentle waterfall of sparks from the tree when someone shakes it.
+   * Geometry is in viewport pixels, supplied from the projected tree bounds.
+   */
+  rainFromTree(geometry = {}, count = 240) {
+    const {
+      centerX = window.innerWidth * 0.67,
+      topY = window.innerHeight * 0.12,
+      baseY = window.innerHeight * 0.78,
+      halfWidth = Math.min(window.innerWidth, window.innerHeight) * 0.22,
+    } = geometry;
+    if (![centerX, topY, baseY, halfWidth].every(Number.isFinite)) return;
+    const amount = Math.round(count * (this.reducedMotion ? 0.45 : 1));
+    const colors = ['#ffe5ad', '#ffc571', '#ffb055', '#fff2d6', '#ffd38d'];
+    for (let index = 0; index < amount; index += 1) {
+      const depth = Math.pow(Math.random(), 0.72);
+      const widthAtHeight = halfWidth * (0.06 + depth * 0.94);
+      this.treeRain.push({
+        x: centerX + randomBetween(-1, 1) * widthAtHeight * 0.84,
+        y: topY + (baseY - topY) * depth + randomBetween(-16, 16),
+        vx: randomBetween(-17, 17),
+        vy: randomBetween(25, 95),
+        gravity: randomBetween(28, 70),
+        drag: randomBetween(0.35, 1.0),
+        age: 0,
+        life: randomBetween(1.9, 3.6),
+        size: randomBetween(0.9, 2.4),
+        phase: randomBetween(0, TAU),
+        color: colors[Math.floor(Math.random() * colors.length)],
+        star: Math.random() > 0.84,
+      });
+    }
+    if (this.treeRain.length > 560) {
+      this.treeRain.splice(0, this.treeRain.length - 560);
+    }
+  }
+
+  /** Add shimmering ink to the doodle layer along a pointer segment. */
+  doodleSegment(x1, y1, x2, y2) {
+    const distance = Math.hypot(x2 - x1, y2 - y1);
+    const steps = Math.max(1, Math.min(120, Math.ceil(distance / 5)));
+    const colors = ['#ffe6b0', '#ffc775', '#fff4dc', '#ffb35b', '#ffd89b'];
+    for (let index = 0; index < steps; index += 1) {
+      const t = index / steps;
+      const x = x1 + (x2 - x1) * t + randomBetween(-1.1, 1.1);
+      const y = y1 + (y2 - y1) * t + randomBetween(-1.1, 1.1);
+      this.doodles.push({
+        x,
+        y,
+        vx: randomBetween(-9, 9),
+        vy: randomBetween(-11, 7),
+        gravity: randomBetween(1.5, 5),
+        drag: randomBetween(0.12, 0.34),
+        age: 0,
+        life: randomBetween(4.2, 7.4),
+        size: randomBetween(0.9, 2.0),
+        phase: randomBetween(0, TAU),
+        color: colors[Math.floor(Math.random() * colors.length)],
+        star: Math.random() > 0.78,
+      });
+      if (index % 4 === 0) {
+        this.doodles.push({
+          x: x + randomBetween(-3, 3),
+          y: y + randomBetween(-3, 3),
+          vx: randomBetween(-16, 16),
+          vy: randomBetween(-20, 4),
+          gravity: randomBetween(4, 13),
+          drag: randomBetween(0.2, 0.4),
+          age: 0,
+          life: randomBetween(2.8, 5.4),
+          size: randomBetween(0.55, 1.2),
+          phase: randomBetween(0, TAU),
+          color: colors[Math.floor(Math.random() * colors.length)],
+          star: true,
+        });
+      }
+    }
+    if (this.doodles.length > 1800) {
+      this.doodles.splice(0, this.doodles.length - 1800);
+    }
+  }
+
+  clearDoodles() {
+    this.doodles.length = 0;
   }
 
   celebrate(x, y) {
@@ -380,6 +468,59 @@ export class StarFx {
         ctx.beginPath();
         ctx.arc(particle.x, particle.y, size * 3, 0, TAU);
         ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Tree-shake rain: long-lived warm sparks trickling down from the cone.
+    for (let index = this.treeRain.length - 1; index >= 0; index -= 1) {
+      const particle = this.treeRain[index];
+      particle.age += delta;
+      if (particle.age >= particle.life) {
+        this.treeRain.splice(index, 1);
+        continue;
+      }
+      particle.vx *= Math.max(0, 1 - particle.drag * delta);
+      particle.vy += particle.gravity * delta;
+      particle.x += particle.vx * delta;
+      particle.y += particle.vy * delta;
+      const progress = particle.age / particle.life;
+      const alpha = Math.sin(Math.min(1, progress * 5) * Math.PI / 2)
+        * Math.pow(1 - progress, 1.3)
+        * (0.76 + 0.24 * Math.sin(particle.age * 4.2 + particle.phase));
+      if (alpha <= 0.01) continue;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      if (particle.star) {
+        drawCrossStar(ctx, particle.x, particle.y, particle.size * 2.5, alpha, particle.color);
+      } else {
+        this.#drawGlow(ctx, particle.x, particle.y, particle.size * 1.75, alpha, particle.color);
+      }
+      ctx.restore();
+    }
+
+    // Star-dust doodles slowly drift upward as the ink fades away.
+    for (let index = this.doodles.length - 1; index >= 0; index -= 1) {
+      const dust = this.doodles[index];
+      dust.age += delta;
+      if (dust.age >= dust.life) {
+        this.doodles.splice(index, 1);
+        continue;
+      }
+      dust.vx *= Math.max(0, 1 - dust.drag * delta);
+      dust.vy += dust.gravity * delta;
+      dust.x += dust.vx * delta;
+      dust.y += dust.vy * delta;
+      const progress = dust.age / dust.life;
+      const alpha = Math.pow(1 - progress, 1.25)
+        * (0.74 + 0.26 * Math.sin(dust.age * 3.8 + dust.phase));
+      if (alpha <= 0.01) continue;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      if (dust.star) {
+        drawCrossStar(ctx, dust.x, dust.y, dust.size * 2.2, alpha, dust.color);
+      } else {
+        this.#drawGlow(ctx, dust.x, dust.y, dust.size * 1.65, alpha, dust.color);
       }
       ctx.restore();
     }

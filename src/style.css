@@ -2383,3 +2383,585 @@ body.no-webgl .footer__hint {
     opacity: 1;
   }
 }
+
+/* --------------------------------------------------------------------------
+   Time-of-day light, ornament picker, tiny actions, constellation game
+   -------------------------------------------------------------------------- */
+.time-tint {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.time-tint__layer {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 2.4s ease;
+}
+
+body[data-time-mood="dawn"] .time-tint__layer--dawn,
+body[data-time-mood="day"] .time-tint__layer--day,
+body[data-time-mood="dusk"] .time-tint__layer--dusk,
+body[data-time-mood="night"] .time-tint__layer--night {
+  opacity: 1;
+}
+
+.time-tint__layer--day {
+  background:
+    radial-gradient(ellipse at 69% 41%, rgba(255, 214, 157, 0.09), transparent 56%),
+    linear-gradient(180deg, rgba(86, 90, 109, 0.08), transparent 44%);
+}
+
+.time-tint__layer--dusk {
+  background:
+    radial-gradient(ellipse at 68% 45%, rgba(255, 119, 38, 0.13), transparent 58%),
+    linear-gradient(180deg, rgba(97, 43, 18, 0.15), transparent 42%, rgba(255, 91, 28, 0.07));
+}
+
+.time-tint__layer--night {
+  background:
+    radial-gradient(ellipse at 56% 37%, rgba(44, 80, 161, 0.2), transparent 58%),
+    linear-gradient(180deg, rgba(8, 17, 49, 0.42), transparent 47%, rgba(8, 21, 56, 0.32));
+}
+
+.time-tint__layer--dawn {
+  background:
+    radial-gradient(ellipse at 66% 40%, rgba(255, 151, 165, 0.17), transparent 57%),
+    linear-gradient(180deg, rgba(45, 25, 76, 0.24), transparent 48%, rgba(255, 141, 95, 0.08));
+}
+
+.topbar__edition #timeMood {
+  color: rgba(255, 198, 126, 0.8);
+}
+
+.track-tool {
+  display: none;
+}
+
+body.sound-on .track-tool {
+  display: inline-flex;
+}
+
+.track-note {
+  color: #ffc174;
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1;
+}
+
+.mini-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 13px;
+  pointer-events: auto;
+}
+
+.mini-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 5px 11px;
+  border: 1px solid rgba(255, 205, 148, 0.16);
+  border-radius: 999px;
+  color: #c9a885;
+  background: rgba(25, 14, 8, 0.35);
+  font-family: var(--font-sans);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  transition: border-color 0.22s ease, color 0.22s ease, background 0.22s ease, transform 0.22s ease;
+}
+
+.mini-action::before {
+  color: #e6aa60;
+  font-size: 10px;
+  content: "✧";
+}
+
+.mini-action:hover {
+  border-color: rgba(255, 203, 139, 0.4);
+  color: #ffe3c0;
+  background: rgba(60, 32, 14, 0.55);
+  transform: translateY(-1px);
+}
+
+.mini-action:focus-visible {
+  outline: 2px solid #ffd698;
+  outline-offset: 3px;
+}
+
+.mini-action[aria-pressed="true"] {
+  border-color: rgba(255, 238, 206, 0.55);
+  color: #2d1808;
+  background: linear-gradient(132deg, #ffce8b, #ff9e4c);
+}
+
+.mini-action[aria-pressed="true"]::before {
+  color: #5a3211;
+  content: "✦";
+}
+
+.ornament-picker {
+  min-width: 0;
+  margin: 13px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.ornament-picker legend {
+  padding: 0;
+  margin-bottom: 9px;
+}
+
+.ornament-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.ornament-option {
+  position: relative;
+  display: inline-flex;
+  cursor: pointer;
+}
+
+.ornament-option input {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.ornament-option__box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 6px 13px;
+  border: 1px solid rgba(255, 205, 147, 0.16);
+  border-radius: 999px;
+  color: #c9aa8b;
+  background: rgba(255, 249, 237, 0.025);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  transition: border-color 0.22s ease, color 0.22s ease, background 0.22s ease;
+}
+
+.ornament-option:hover .ornament-option__box {
+  border-color: rgba(255, 203, 139, 0.34);
+  color: #f4d6b5;
+}
+
+.ornament-option input:checked + .ornament-option__box {
+  border-color: rgba(255, 190, 112, 0.64);
+  color: #ffe6c6;
+  background: rgba(255, 163, 76, 0.1);
+}
+
+.ornament-option input:focus-visible + .ornament-option__box {
+  outline: 2px solid #ffd698;
+  outline-offset: 3px;
+}
+
+.preview-ornament {
+  margin: -3px 0 0;
+  color: #a88b6f;
+  font-family: var(--font-sans);
+  font-size: 10.5px;
+  line-height: 1.6;
+  letter-spacing: 0.06em;
+  text-align: center;
+}
+
+.card-meta {
+  flex-wrap: wrap;
+}
+
+.card-meta__side {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  flex: none;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.card-meta__ornament {
+  color: #c5a27e;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.dialog--game {
+  width: min(660px, calc(100vw - 32px));
+}
+
+.game-view {
+  max-height: calc(100dvh - 24px);
+  padding: clamp(20px, 2.8vw, 32px);
+  overflow: auto;
+  border: 1px solid rgba(255, 205, 145, 0.19);
+  border-radius: 26px;
+  background:
+    radial-gradient(ellipse at 60% 5%, rgba(255, 134, 46, 0.14), transparent 42%),
+    linear-gradient(155deg, #1a100a 0%, #100906 58%, #0c0705 100%);
+  box-shadow: 0 40px 120px rgba(0, 0, 0, 0.68), 0 0 120px rgba(255, 126, 33, 0.07);
+}
+
+.game-title {
+  margin: 17px 0 13px;
+  color: #fff0d9;
+  font-family: var(--font-serif-cn);
+  font-size: clamp(24px, 2.8vw, 35px);
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: 0.04em;
+}
+
+.game-title span {
+  color: #ffc173;
+  font-family: var(--font-hand);
+  font-weight: 400;
+  letter-spacing: 0.025em;
+}
+
+.game-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 14px;
+}
+
+.game-tab {
+  min-height: 34px;
+  padding: 6px 14px;
+  border: 1px solid rgba(255, 205, 148, 0.17);
+  border-radius: 999px;
+  color: #c7a785;
+  background: rgba(255, 249, 237, 0.025);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: border-color 0.22s ease, color 0.22s ease, background 0.22s ease;
+}
+
+.game-tab:hover {
+  border-color: rgba(255, 201, 137, 0.4);
+  color: #ffe4c2;
+}
+
+.game-tab[aria-pressed="true"] {
+  border-color: rgba(255, 190, 112, 0.64);
+  color: #ffe6c6;
+  background: rgba(255, 163, 76, 0.1);
+}
+
+.game-tab:focus-visible {
+  outline: 2px solid #ffd698;
+  outline-offset: 3px;
+}
+
+.constellation-board {
+  position: relative;
+  width: min(100%, 560px, 52dvh);
+  aspect-ratio: 1.16;
+  margin: 0 auto;
+  overflow: hidden;
+  isolation: isolate;
+  border: 1px solid rgba(255, 200, 132, 0.16);
+  border-radius: 22px;
+  background:
+    radial-gradient(circle at 18% 25%, rgba(255, 206, 131, 0.62) 0 1px, transparent 1.8px),
+    radial-gradient(circle at 76% 61%, rgba(255, 238, 214, 0.4) 0 1px, transparent 1.7px),
+    radial-gradient(ellipse at 50% 49%, rgba(50, 30, 20, 0.9), rgba(9, 6, 4, 0.94) 68%),
+    #070403;
+  background-size: 113px 127px, 167px 149px, auto, auto;
+  box-shadow: inset 0 0 55px rgba(0, 0, 0, 0.45), 0 20px 45px rgba(0, 0, 0, 0.25);
+}
+
+.constellation-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+#constellationLine {
+  fill: none;
+  stroke: #ffd08a;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 3.5px rgba(255, 174, 70, 0.8));
+  vector-effect: non-scaling-stroke;
+}
+
+.constellation-nodes {
+  position: absolute;
+  inset: 0;
+}
+
+.star-node {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: clamp(27px, 4.5vw, 36px);
+  height: clamp(27px, 4.5vw, 36px);
+  margin: 0;
+  padding: 0;
+  border: 1px solid rgba(255, 208, 136, 0.28);
+  border-radius: 50%;
+  color: #b59371;
+  background: radial-gradient(circle, rgba(71, 39, 20, 0.95), rgba(25, 14, 8, 0.88));
+  font-family: var(--font-latin);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  transform: translate(-50%, -50%);
+  transition: border-color 0.2s ease, color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease;
+}
+
+.star-node::after {
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  content: "";
+}
+
+.star-node:hover:not(:disabled) {
+  border-color: rgba(255, 205, 138, 0.62);
+  color: #ffdfb4;
+}
+
+.star-node.is-next {
+  border-color: rgba(255, 190, 108, 0.85);
+  color: #ffe0ad;
+  box-shadow: 0 0 0 4px rgba(255, 165, 72, 0.08), 0 0 22px rgba(255, 164, 69, 0.4);
+  animation: star-node-breathe 1.8s ease-in-out infinite;
+}
+
+.star-node.is-lit {
+  border-color: rgba(255, 239, 210, 0.82);
+  color: #38200c;
+  background: linear-gradient(140deg, #fff0cb, #ffb95e);
+  box-shadow: 0 0 22px rgba(255, 174, 78, 0.55);
+  animation: star-node-pop 0.28s ease;
+}
+
+.star-node:disabled {
+  cursor: default;
+  opacity: 0.9;
+}
+
+.star-node:focus-visible {
+  outline: 2px solid #fff1d6;
+  outline-offset: 4px;
+}
+
+.constellation-board.is-complete {
+  border-color: rgba(255, 201, 123, 0.36);
+  box-shadow: inset 0 0 70px rgba(255, 145, 53, 0.08), 0 20px 45px rgba(0, 0, 0, 0.25);
+}
+
+.constellation-board.is-complete #constellationLine {
+  stroke: #ffe1ac;
+  filter: drop-shadow(0 0 6px rgba(255, 181, 87, 0.95));
+}
+
+.constellation-board.is-wrong {
+  animation: game-board-shake 0.34s ease;
+}
+
+.game-hint {
+  min-height: 1.5em;
+  margin: 12px 0 0;
+  color: #b59778;
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  line-height: 1.6;
+  letter-spacing: 0.035em;
+  text-align: center;
+}
+
+.constellation-reward {
+  width: min(100%, 440px);
+  margin: 13px auto 0;
+  padding: 15px 18px 14px;
+  border: 1px solid rgba(255, 196, 120, 0.3);
+  border-radius: 18px;
+  background: rgba(10, 6, 4, 0.87);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.5);
+  text-align: center;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  animation: constellation-reward-in 0.5s ease both;
+}
+
+.constellation-reward__eyebrow {
+  margin: 0 0 5px;
+  color: #d6a060;
+  font-family: var(--font-sans);
+  font-size: 9.5px;
+  letter-spacing: 0.18em;
+}
+
+.constellation-reward__text {
+  margin: 0 0 12px;
+  color: #ffe9c9;
+  font-family: var(--font-serif-cn);
+  font-size: clamp(16px, 1.8vw, 20px);
+  line-height: 1.65;
+  letter-spacing: 0.03em;
+}
+
+.constellation-reward .btn {
+  min-height: 38px;
+  padding: 0 18px;
+  font-size: 11.5px;
+}
+
+@keyframes star-node-breathe {
+  50% { box-shadow: 0 0 0 6px rgba(255, 165, 72, 0.04), 0 0 28px rgba(255, 164, 69, 0.55); }
+}
+
+@keyframes star-node-pop {
+  50% { transform: translate(-50%, -50%) scale(1.22); }
+}
+
+@keyframes game-board-shake {
+  25% { transform: translateX(-5px); }
+  50% { transform: translateX(4px); }
+  75% { transform: translateX(-2px); }
+}
+
+@keyframes constellation-reward-in {
+  from { transform: translateY(12px); }
+  to { transform: translateY(0); }
+}
+
+@media (max-width: 900px) {
+  .mini-actions {
+    gap: 6px;
+    margin-top: 9px;
+  }
+
+  .mini-action {
+    min-height: 27px;
+    padding: 5px 9px;
+    font-size: 10px;
+  }
+
+  .game-view {
+    padding: 19px 16px 17px;
+    border-radius: 23px;
+  }
+
+  .game-title {
+    margin: 12px 0 11px;
+    font-size: clamp(22px, 6vw, 28px);
+  }
+
+  .game-title span {
+    display: block;
+  }
+
+  .game-tabs {
+    margin-bottom: 10px;
+  }
+
+  .game-tab {
+    min-height: 32px;
+    padding: 6px 12px;
+    font-size: 10.5px;
+  }
+
+  .constellation-board {
+    aspect-ratio: 1.03;
+  }
+
+  .star-node {
+    width: 28px;
+    height: 28px;
+    font-size: 10px;
+  }
+
+  .game-hint {
+    margin-top: 8px;
+    font-size: 10px;
+  }
+
+  .constellation-reward {
+    margin-top: 9px;
+    padding: 12px 12px 12px;
+  }
+
+  .constellation-reward__text {
+    margin-bottom: 9px;
+    font-size: 14.5px;
+  }
+}
+
+@media (max-width: 360px) {
+  body.sound-on .brand {
+    gap: 4px;
+    font-size: 14.5px;
+    letter-spacing: 0.035em;
+  }
+
+  body.sound-on .brand__mark {
+    width: 15px;
+    height: 15px;
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 900px) and (max-height: 540px) and (orientation: landscape) {
+  .mini-actions {
+    margin-top: 5px;
+  }
+
+  .mini-action {
+    min-height: 24px;
+    padding: 4px 8px;
+    font-size: 9.5px;
+  }
+
+  .game-view {
+    padding: 14px 18px 16px;
+  }
+
+  .game-title {
+    margin: 6px 0 6px;
+    font-size: 21px;
+  }
+
+  .game-tabs {
+    margin-bottom: 6px;
+  }
+
+  .constellation-board {
+    width: min(68%, 440px);
+    aspect-ratio: 1.28;
+  }
+
+  .game-hint {
+    margin-top: 5px;
+  }
+}
