@@ -124,6 +124,37 @@ function emissionForTreePoint(x, y, z, phase) {
   };
 }
 
+function hashString(value) {
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+/**
+ * A greeting card becomes a small lantern tied to a stable spot on the cone.
+ * The position depends only on the event id, so it does not move on reloads.
+ */
+function lanternTransformFor(card) {
+  const heightHash = hashString(`${card.id}:height`);
+  const angleHash = hashString(`${card.id}:angle`);
+  const radiusHash = hashString(`${card.id}:radius`);
+  const t = 0.15 + (heightHash / 4294967295) * 0.75;
+  const angle = (angleHash / 4294967295) * TAU;
+  const surface = TREE_RADIUS * Math.pow(Math.max(0.001, 1 - t), 0.96);
+  const radius = surface * (0.96 + (radiusHash / 4294967295) * 0.055);
+  return {
+    x: Math.cos(angle) * radius,
+    y: TREE_BASE + t * TREE_HEIGHT,
+    z: Math.sin(angle) * radius,
+    angle,
+    t,
+    baseScale: 0.44 + (heightHash % 1000) / 1000 * 0.18,
+  };
+}
+
 function mulberry32(seed) {
   let state = seed >>> 0;
   return () => {
@@ -306,6 +337,97 @@ void main() {
 }
 `;
 
+const SNOW_VERTEX_SHADER = `
+uniform float uTime;
+uniform float uPixelScale;
+uniform float uMotion;
+uniform float uSnowAppear;
+uniform float uGold;
+
+attribute float aPhase;
+attribute float aSize;
+attribute float aSpeed;
+
+varying float vAlpha;
+varying vec3 vColor;
+
+void main() {
+  float range = 18.0;
+  float top = 9.5;
+  float fall = mod(aPhase * range + uTime * aSpeed * uMotion, range);
+  vec3 p = position;
+  p.y = top - fall;
+  p.x += sin(uTime * (0.2 + aPhase * 0.36) * uMotion + aPhase * 22.0) * (0.45 + aPhase * 0.85);
+  p.z += cos(uTime * (0.16 + aPhase * 0.28) * uMotion + aPhase * 17.0) * 0.35;
+
+  vec4 mv = modelViewMatrix * vec4(p, 1.0);
+  float shimmer = 0.58 + 0.42 * sin(uTime * (0.75 + aPhase * 1.1) * uMotion + aPhase * 36.0);
+  vAlpha = uSnowAppear * shimmer * mix(0.58, 0.94, uGold);
+  vColor = mix(vec3(0.68, 0.78, 0.96), vec3(1.0, 0.72, 0.32), uGold);
+  gl_PointSize = clamp(aSize * uPixelScale / max(-mv.z, 1.0), 1.0, 26.0);
+  gl_Position = projectionMatrix * mv;
+}
+`;
+
+const SNOW_FRAGMENT_SHADER = `
+varying float vAlpha;
+varying vec3 vColor;
+
+void main() {
+  if (vAlpha < 0.005) discard;
+  vec2 p = gl_PointCoord - 0.5;
+  float d = length(p) * 2.0;
+  float shape = smoothstep(1.0, 0.2, d);
+  if (shape < 0.012) discard;
+  gl_FragColor = vec4(vColor * vAlpha * shape, 1.0);
+}
+`;
+
+const FIREFLY_VERTEX_SHADER = `
+uniform float uTime;
+uniform float uPixelScale;
+uniform float uMotion;
+uniform float uFireflyAppear;
+
+attribute float aPhase;
+attribute float aSize;
+attribute vec3 aColor;
+
+varying float vAlpha;
+varying vec3 vColor;
+
+void main() {
+  vec3 p = position;
+  p.x += sin(uTime * (0.12 + aPhase * 0.1) * uMotion + aPhase * 31.0) * 0.55;
+  p.y += cos(uTime * (0.1 + aPhase * 0.09) * uMotion + aPhase * 23.0) * 0.38;
+  p.z += sin(uTime * (0.08 + aPhase * 0.08) * uMotion + aPhase * 19.0) * 0.4;
+
+  vec4 mv = modelViewMatrix * vec4(p, 1.0);
+  float wave = 0.5 + 0.5 * sin(uTime * (0.65 + aPhase * 1.2) * uMotion + aPhase * 50.0);
+  vAlpha = uFireflyAppear * (0.28 + 0.72 * wave);
+  vColor = aColor;
+  gl_PointSize = clamp(aSize * uPixelScale / max(-mv.z, 1.0), 1.2, 46.0);
+  gl_Position = projectionMatrix * mv;
+}
+`;
+
+const FIREFLY_FRAGMENT_SHADER = `
+varying float vAlpha;
+varying vec3 vColor;
+
+void main() {
+  vec2 p = gl_PointCoord - 0.5;
+  float d = length(p) * 2.0;
+  float soft = exp(-d * d * 3.4) * smoothstep(1.0, 0.34, d);
+  float horizontal = exp(-abs(p.y) * 72.0) * exp(-abs(p.x) * 3.4);
+  float vertical = exp(-abs(p.x) * 72.0) * exp(-abs(p.y) * 3.4);
+  float core = exp(-d * d * 13.0);
+  float shape = max(soft * 0.65, max(horizontal, vertical) * 0.88 + core * 0.76);
+  if (shape < 0.012) discard;
+  gl_FragColor = vec4(vColor * vAlpha * shape, 1.0);
+}
+`;
+
 function createTopStarTexture() {
   const size = 768;
   const canvas = document.createElement('canvas');
@@ -454,6 +576,82 @@ function createOrbTexture() {
   return texture;
 }
 
+function createLanternTexture() {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const center = size / 2;
+  ctx.translate(center, center);
+  ctx.globalCompositeOperation = 'lighter';
+
+  const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, 250);
+  halo.addColorStop(0, 'rgba(255, 250, 230, .95)');
+  halo.addColorStop(0.12, 'rgba(255, 218, 143, .62)');
+  halo.addColorStop(0.34, 'rgba(255, 152, 63, .2)');
+  halo.addColorStop(0.66, 'rgba(255, 108, 31, .05)');
+  halo.addColorStop(1, 'rgba(255, 100, 28, 0)');
+  ctx.fillStyle = halo;
+  ctx.fillRect(-center, -center, size, size);
+
+  ctx.save();
+  ctx.shadowColor = 'rgba(255, 180, 88, .95)';
+  ctx.shadowBlur = 26;
+  ctx.strokeStyle = 'rgba(255, 209, 140, .9)';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.arc(0, 0, 153, 0, TAU);
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = 'rgba(255, 234, 190, .45)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(0, 0, 168, 0, TAU);
+  ctx.stroke();
+  ctx.restore();
+
+  for (let index = 0; index < 8; index += 1) {
+    const angle = index * TAU / 8 + Math.PI / 8;
+    ctx.fillStyle = 'rgba(255, 243, 213, .88)';
+    ctx.beginPath();
+    ctx.arc(Math.cos(angle) * 153, Math.sin(angle) * 153, 4.5, 0, TAU);
+    ctx.fill();
+  }
+
+  const ray = ctx.createRadialGradient(0, 0, 0, 0, 0, 128);
+  ray.addColorStop(0, 'rgba(255, 255, 244, 1)');
+  ray.addColorStop(0.22, 'rgba(255, 230, 170, .95)');
+  ray.addColorStop(0.56, 'rgba(255, 170, 79, .3)');
+  ray.addColorStop(1, 'rgba(255, 133, 44, 0)');
+  ctx.fillStyle = ray;
+  ctx.beginPath();
+  ctx.arc(0, 0, 128, 0, TAU);
+  ctx.fill();
+  for (let index = 0; index < 4; index += 1) {
+    ctx.save();
+    ctx.rotate(index * Math.PI / 2 + Math.PI / 4);
+    const gradient = ctx.createLinearGradient(-126, 0, 126, 0);
+    gradient.addColorStop(0, 'rgba(255, 182, 82, 0)');
+    gradient.addColorStop(0.5, 'rgba(255, 247, 224, .95)');
+    gradient.addColorStop(1, 'rgba(255, 182, 82, 0)');
+    ctx.fillStyle = gradient;
+    ctx.beginPath();
+    ctx.moveTo(-126, 0);
+    ctx.quadraticCurveTo(0, -11, 126, 0);
+    ctx.quadraticCurveTo(0, 11, -126, 0);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = false;
+  return texture;
+}
+
 function createGalaxyTexture() {
   const size = 1024;
   const canvas = document.createElement('canvas');
@@ -506,6 +704,95 @@ function createGalaxyTexture() {
   texture.magFilter = THREE.LinearFilter;
   texture.generateMipmaps = false;
   return texture;
+}
+
+function createWeatherLayers(sharedUniforms) {
+  const rng = mulberry32(2026122512);
+  const snowCount = 420;
+  const snowPositions = new Float32Array(snowCount * 3);
+  const snowPhases = new Float32Array(snowCount);
+  const snowSizes = new Float32Array(snowCount);
+  const snowSpeeds = new Float32Array(snowCount);
+  for (let index = 0; index < snowCount; index += 1) {
+    snowPositions[index * 3] = (rng() - 0.5) * 24;
+    snowPositions[index * 3 + 1] = 0;
+    snowPositions[index * 3 + 2] = -6 + rng() * 13;
+    snowPhases[index] = rng();
+    snowSizes[index] = 0.018 + Math.pow(rng(), 1.5) * 0.044;
+    snowSpeeds[index] = 0.42 + rng() * 0.72;
+  }
+  const snowGeometry = new THREE.BufferGeometry();
+  snowGeometry.setAttribute('position', new THREE.BufferAttribute(snowPositions, 3));
+  snowGeometry.setAttribute('aPhase', new THREE.BufferAttribute(snowPhases, 1));
+  snowGeometry.setAttribute('aSize', new THREE.BufferAttribute(snowSizes, 1));
+  snowGeometry.setAttribute('aSpeed', new THREE.BufferAttribute(snowSpeeds, 1));
+  const snowUniforms = {
+    ...sharedUniforms,
+    uSnowAppear: { value: 0 },
+    uGold: { value: 0 },
+  };
+  const snowMaterial = new THREE.ShaderMaterial({
+    uniforms: snowUniforms,
+    vertexShader: SNOW_VERTEX_SHADER,
+    fragmentShader: SNOW_FRAGMENT_SHADER,
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    blending: THREE.AdditiveBlending,
+  });
+  const snowPoints = new THREE.Points(snowGeometry, snowMaterial);
+  snowPoints.frustumCulled = false;
+  snowPoints.renderOrder = 4;
+
+  const fireflyCount = 48;
+  const fireflyPositions = new Float32Array(fireflyCount * 3);
+  const fireflyColors = new Float32Array(fireflyCount * 3);
+  const fireflyPhases = new Float32Array(fireflyCount);
+  const fireflySizes = new Float32Array(fireflyCount);
+  const flyPalette = ['#ffc66d', '#ffd99a', '#ff9d4c', '#ffe9be'];
+  for (let index = 0; index < fireflyCount; index += 1) {
+    const angle = rng() * TAU;
+    const radius = 0.8 + rng() * 4.1;
+    fireflyPositions[index * 3] = Math.cos(angle) * radius;
+    fireflyPositions[index * 3 + 1] = TREE_BASE + rng() * 8.9;
+    fireflyPositions[index * 3 + 2] = Math.sin(angle) * radius;
+    const color = new THREE.Color(flyPalette[Math.floor(rng() * flyPalette.length)]);
+    const brightness = 0.6 + rng() * 0.35;
+    fireflyColors[index * 3] = color.r * brightness;
+    fireflyColors[index * 3 + 1] = color.g * brightness;
+    fireflyColors[index * 3 + 2] = color.b * brightness;
+    fireflyPhases[index] = rng();
+    fireflySizes[index] = 0.042 + rng() * 0.06;
+  }
+  const fireflyGeometry = new THREE.BufferGeometry();
+  fireflyGeometry.setAttribute('position', new THREE.BufferAttribute(fireflyPositions, 3));
+  fireflyGeometry.setAttribute('aColor', new THREE.BufferAttribute(fireflyColors, 3));
+  fireflyGeometry.setAttribute('aPhase', new THREE.BufferAttribute(fireflyPhases, 1));
+  fireflyGeometry.setAttribute('aSize', new THREE.BufferAttribute(fireflySizes, 1));
+  const fireflyUniforms = {
+    ...sharedUniforms,
+    uFireflyAppear: { value: 0 },
+  };
+  const fireflyMaterial = new THREE.ShaderMaterial({
+    uniforms: fireflyUniforms,
+    vertexShader: FIREFLY_VERTEX_SHADER,
+    fragmentShader: FIREFLY_FRAGMENT_SHADER,
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    blending: THREE.AdditiveBlending,
+  });
+  const fireflyPoints = new THREE.Points(fireflyGeometry, fireflyMaterial);
+  fireflyPoints.frustumCulled = false;
+  fireflyPoints.renderOrder = 7;
+
+  return {
+    snowPoints,
+    snowUniforms,
+    fireflyPoints,
+    fireflyUniforms,
+    count: snowCount + fireflyCount,
+  };
 }
 
 function addTree(batch, rng) {
@@ -745,12 +1032,16 @@ export class StarScene {
     onFirstFrame = () => {},
     onBurst = () => {},
     onIntroComplete = () => {},
+    onLanternClick = () => {},
+    onStarTripleTap = () => {},
   } = {}) {
     this.canvas = canvas;
     this.reducedMotion = reducedMotion;
     this.onBurst = onBurst;
     this.onFirstFrame = onFirstFrame;
     this.onIntroComplete = onIntroComplete;
+    this.onLanternClick = onLanternClick;
+    this.onStarTripleTap = onStarTripleTap;
     this.firstFrameSent = false;
     this.elapsed = 0;
     this.lastTime = 0;
@@ -760,7 +1051,18 @@ export class StarScene {
     this.targetRotation = 0;
     this.targetZoom = 0;
     this.currentZoom = 0;
-    this.pointer = null;
+    this.pointers = new Map();
+    this.pinch = null;
+    this.rotationVelocity = 0;
+    this.hoveredLanternId = null;
+    this.hoverTopStar = false;
+    this.lastStarTapAt = 0;
+    this.starTapCount = 0;
+    this.lastEmptyTap = null;
+    this.cardLanterns = [];
+    this.lanternSignature = '';
+    this.goldenSnowStart = 0;
+    this.goldenSnowUntil = 0;
     this.celebrateUntil = 0;
     this.layoutCache = { width: 1, height: 1, mobile: false };
     this.mobileSafeArea = null;
@@ -832,7 +1134,16 @@ export class StarScene {
     this.skyPoints = this.skyBatch.build(this.pointMaterial);
     this.scene.add(this.skyPoints);
 
-    this.particleCount = this.galaxyBatch.count + this.treeBatch.count + this.skyBatch.count;
+    const weather = createWeatherLayers(this.uniforms);
+    this.snowUniforms = weather.snowUniforms;
+    this.fireflyUniforms = weather.fireflyUniforms;
+    this.snowPoints = weather.snowPoints;
+    this.fireflyPoints = weather.fireflyPoints;
+    this.scene.add(this.snowPoints);
+    this.world.add(this.fireflyPoints);
+
+    this.particleCount = this.galaxyBatch.count + this.treeBatch.count + this.skyBatch.count
+      + weather.count;
 
     this.galaxyGlow = new THREE.Mesh(
       new THREE.PlaneGeometry(30, 30),
@@ -850,6 +1161,25 @@ export class StarScene {
     this.galaxyGlow.position.y = -0.075;
     this.galaxyGlow.renderOrder = -3;
     this.galaxySpin.add(this.galaxyGlow);
+
+    this.rippleGeometry = new THREE.RingGeometry(0.976, 1, 180, 1);
+    this.ripples = Array.from({ length: 3 }, () => {
+      const material = new THREE.MeshBasicMaterial({
+        color: '#ffc166',
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const mesh = new THREE.Mesh(this.rippleGeometry, material);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.y = 0.06;
+      mesh.renderOrder = -1;
+      mesh.visible = false;
+      this.galaxySpin.add(mesh);
+      return { mesh, material, start: 0, end: 0, active: false };
+    });
 
     const starTexture = createTopStarTexture();
     this.starTexture = starTexture;
@@ -880,6 +1210,7 @@ export class StarScene {
     this.treeGroup.add(this.starHaloSprite);
 
     this.orbTexture = createOrbTexture();
+    this.lanternTexture = createLanternTexture();
     this.clusterOrbs = [0, 1].map((clusterIndex) => {
       const core = new THREE.Sprite(new THREE.SpriteMaterial({
         map: this.orbTexture,
@@ -933,54 +1264,204 @@ export class StarScene {
     document.addEventListener('visibilitychange', this.boundVisibility);
 
     this.boundPointerDown = (event) => {
-      if (event.button !== 0) return;
-      this.pointer = {
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      const now = performance.now();
+      this.pointers.set(event.pointerId, {
         id: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
         startX: event.clientX,
-        lastX: event.clientX,
-        startTime: performance.now(),
+        startY: event.clientY,
+        startTime: now,
+        lastMoveTime: now,
+        pointerType: event.pointerType,
         moved: false,
-      };
+        fromPinch: false,
+      });
       try {
         this.canvas.setPointerCapture(event.pointerId);
       } catch {
         // Pointer capture is a nice-to-have, not required for rotation.
       }
+      if (this.pointers.size === 2) {
+        const [first, second] = [...this.pointers.values()];
+        this.pinch = {
+          distance: Math.max(1, Math.hypot(first.x - second.x, first.y - second.y)),
+          startZoom: this.targetZoom,
+        };
+        for (const pointer of this.pointers.values()) {
+          pointer.fromPinch = true;
+          pointer.moved = true;
+        }
+        this.rotationVelocity = 0;
+      } else if (this.pointers.size === 1) {
+        this.pinch = null;
+        this.rotationVelocity = 0;
+      }
+      this.hoveredLanternId = null;
+      this.hoverTopStar = false;
+      if (this.pointers.size === 1) this.canvas.style.cursor = 'grabbing';
     };
     this.boundPointerMove = (event) => {
-      if (!this.pointer || event.pointerId !== this.pointer.id) return;
-      const delta = event.clientX - this.pointer.lastX;
-      this.pointer.lastX = event.clientX;
-      if (Math.abs(event.clientX - this.pointer.startX) > 5) this.pointer.moved = true;
-      this.targetRotation = clamp(this.targetRotation + delta * 0.0028, -0.72, 0.72);
-    };
-    this.boundPointerUp = (event) => {
-      if (!this.pointer || event.pointerId !== this.pointer.id) return;
-      const pointer = this.pointer;
-      this.pointer = null;
-      const wasQuick = performance.now() - pointer.startTime < 350;
-      if (!pointer.moved && wasQuick) {
-        if (!this.introDone && !this.reducedMotion) {
-          this.skipIntro();
-          return;
-        }
-        this.onBurst(event.clientX, event.clientY, 'dust');
+      const pointer = this.pointers.get(event.pointerId);
+      if (!pointer) {
+        this.#updateHover(event.clientX, event.clientY);
+        return;
+      }
+      const now = performance.now();
+      const seconds = Math.max(0.008, (now - pointer.lastMoveTime) / 1000);
+      pointer.lastMoveTime = now;
+      const deltaX = event.clientX - pointer.x;
+      pointer.x = event.clientX;
+      pointer.y = event.clientY;
+      if (Math.hypot(event.clientX - pointer.startX, event.clientY - pointer.startY) > 5) {
+        pointer.moved = true;
+      }
+
+      if (this.pointers.size >= 2 && this.pinch) {
+        const [first, second] = [...this.pointers.values()];
+        const distance = Math.max(1, Math.hypot(first.x - second.x, first.y - second.y));
+        const ratio = distance / this.pinch.distance;
+        this.targetZoom = clamp(this.pinch.startZoom + (1 - ratio) * 5.6, -3.3, 3.2);
+        return;
+      }
+      if (pointer.fromPinch) return;
+
+      if (this.pointers.size === 1) {
+        const turn = deltaX * 0.0028;
+        this.targetRotation = clamp(this.targetRotation + turn, -0.82, 0.82);
+        const velocity = turn / seconds;
+        this.rotationVelocity = clamp(this.rotationVelocity * 0.65 + velocity * 0.35, -1.5, 1.5);
       }
     };
-    this.boundPointerCancel = () => {
-      this.pointer = null;
+    this.boundPointerUp = (event) => {
+      const pointer = this.pointers.get(event.pointerId);
+      if (!pointer) return;
+      this.pointers.delete(event.pointerId);
+      if (this.pointers.size < 2) this.pinch = null;
+      if (this.pointers.size === 0) {
+        const wasQuick = performance.now() - pointer.startTime < 380;
+        if (!pointer.moved && wasQuick) this.#handleCanvasTap(event.clientX, event.clientY);
+        if (!pointer.moved) this.rotationVelocity = 0;
+        if (event.pointerType === 'mouse') {
+          this.#updateHover(event.clientX, event.clientY);
+        } else {
+          this.hoveredLanternId = null;
+          this.hoverTopStar = false;
+          this.canvas.style.cursor = 'grab';
+        }
+      }
+    };
+    this.boundPointerCancel = (event) => {
+      this.pointers.delete(event.pointerId);
+      if (this.pointers.size < 2) this.pinch = null;
+      if (this.pointers.size === 0) this.rotationVelocity = 0;
+    };
+    this.boundPointerLeave = () => {
+      if (this.pointers.size > 0) return;
+      this.hoveredLanternId = null;
+      this.hoverTopStar = false;
+      this.canvas.style.cursor = 'grab';
+    };
+    this.boundDoubleClick = (event) => {
+      event.preventDefault();
+      this.resetView();
     };
     this.boundWheel = (event) => {
-      if (this.layoutCache.mobile) return;
       event.preventDefault();
-      this.targetZoom = clamp(this.targetZoom + event.deltaY * 0.0022, -2.1, 2.4);
+      this.targetZoom = clamp(this.targetZoom + event.deltaY * 0.0022, -3.3, 3.2);
     };
 
     this.canvas.addEventListener('pointerdown', this.boundPointerDown);
     this.canvas.addEventListener('pointermove', this.boundPointerMove);
     this.canvas.addEventListener('pointerup', this.boundPointerUp);
     this.canvas.addEventListener('pointercancel', this.boundPointerCancel);
+    this.canvas.addEventListener('pointerleave', this.boundPointerLeave);
+    this.canvas.addEventListener('dblclick', this.boundDoubleClick);
     this.canvas.addEventListener('wheel', this.boundWheel, { passive: false });
+  }
+
+  #isTopStarHit(x, y) {
+    if (!this.introDone) return false;
+    const star = this.getTopStarScreenPosition();
+    const radius = clamp(Math.min(window.innerWidth, window.innerHeight) * 0.055, 28, 52);
+    return Math.hypot(x - star.x, y - star.y) <= radius;
+  }
+
+  #updateHover(x, y) {
+    if (this.pointers.size > 0) return;
+    const star = this.#isTopStarHit(x, y);
+    const lantern = star ? null : this.findLanternAt(x, y);
+    this.hoverTopStar = star;
+    this.hoveredLanternId = lantern?.card.id ?? null;
+    this.canvas.style.cursor = star || lantern ? 'pointer' : 'grab';
+  }
+
+  #handleCanvasTap(x, y) {
+    if (!this.introDone && !this.reducedMotion) {
+      this.skipIntro();
+      return;
+    }
+
+    const lantern = this.findLanternAt(x, y);
+    if (lantern) {
+      // Let the pointerup -> click sequence finish on the canvas before the
+      // modal appears, otherwise a touch tap can click a button in the fresh
+      // dialog at the same screen coordinates.
+      window.setTimeout(() => this.onLanternClick?.(lantern.card), 45);
+      return;
+    }
+
+    if (this.#isTopStarHit(x, y)) {
+      const now = performance.now();
+      if (now - this.lastStarTapAt > 1700) this.starTapCount = 0;
+      this.lastStarTapAt = now;
+      this.starTapCount += 1;
+      this.onBurst(x, y, 'star');
+      if (this.starTapCount >= 3) {
+        this.starTapCount = 0;
+        this.celebrate();
+        this.onStarTripleTap?.();
+      }
+      return;
+    }
+
+    const now = performance.now();
+    if (
+      this.lastEmptyTap
+      && now - this.lastEmptyTap.time < 320
+      && Math.hypot(x - this.lastEmptyTap.x, y - this.lastEmptyTap.y) < 34
+    ) {
+      this.lastEmptyTap = null;
+      this.resetView();
+      this.onBurst(x, y, 'dust');
+      return;
+    }
+    this.lastEmptyTap = { x, y, time: now };
+    this.onBurst(x, y, 'dust');
+  }
+
+  findLanternAt(x, y) {
+    if (!this.introDone) return null;
+    let closest = null;
+    let closestDistance = Infinity;
+    const hitRadius = clamp(window.innerHeight * 0.032, 20, 34);
+    for (const lantern of this.cardLanterns) {
+      if (!lantern.isVisible) continue;
+      const distance = Math.hypot(x - lantern.screenX, y - lantern.screenY);
+      if (distance <= hitRadius && distance < closestDistance) {
+        closest = lantern;
+        closestDistance = distance;
+      }
+    }
+    return closest;
+  }
+
+  resetView() {
+    this.targetRotation = 0;
+    this.rotationVelocity = 0;
+    this.targetZoom = 0;
+    this.lastEmptyTap = null;
   }
 
   #setReducedIfNeeded() {
@@ -1113,6 +1594,83 @@ export class StarScene {
     this.resize();
   }
 
+  /**
+   * Each shared greeting is also a small pulsing light on the tree. The
+   * position only depends on the event id, so it stays fixed on every visit.
+   */
+  setCardLanterns(cards = []) {
+    const signature = cards.map((card) => card.id).join('|');
+    if (signature === this.lanternSignature) return;
+    const previousIds = new Set(this.cardLanterns.map((lantern) => lantern.card.id));
+    for (const lantern of this.cardLanterns) {
+      this.treeGroup.remove(lantern.sprite);
+      lantern.material.dispose();
+    }
+    this.cardLanterns = [];
+    this.lanternSignature = signature;
+    this.hoveredLanternId = null;
+
+    const colors = {
+      amber: '#ffc36b',
+      peach: '#ffad9e',
+      cream: '#fff0ca',
+    };
+    const now = performance.now();
+    this.cardLanterns = cards.map((card, index) => {
+      const transform = lanternTransformFor(card);
+      const phase = hashString(`${card.id}:phase`) / 4294967295;
+      const material = new THREE.SpriteMaterial({
+        map: this.lanternTexture,
+        color: new THREE.Color(colors[card.accent] ?? colors.amber),
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthTest: true,
+        depthWrite: false,
+        opacity: 0,
+      });
+      const sprite = new THREE.Sprite(material);
+      sprite.position.set(transform.x, transform.y, transform.z);
+      sprite.scale.setScalar(transform.baseScale);
+      sprite.visible = false;
+      sprite.renderOrder = 9;
+      this.treeGroup.add(sprite);
+      const emit = emissionForTreePoint(transform.x, transform.y, transform.z, phase).emit;
+      const isNew = !previousIds.has(card.id);
+      return {
+        card,
+        sprite,
+        material,
+        baseScale: transform.baseScale,
+        emit,
+        phase,
+        bornAt: this.introDone && isNew ? now + index * 28 : 0,
+        screenX: 0,
+        screenY: 0,
+        isVisible: false,
+      };
+    });
+  }
+
+  triggerGoldenSnow(duration = 8000) {
+    const now = performance.now();
+    this.goldenSnowStart = now;
+    this.goldenSnowUntil = now + duration;
+    this.celebrateUntil = Math.max(this.celebrateUntil, now + 1400);
+    if (!this.reducedMotion) this.#spawnRipple(now, 0);
+  }
+
+  #spawnRipple(time, delay = 0) {
+    if (this.reducedMotion) return;
+    const ripple = this.ripples.find((candidate) => !candidate.active || candidate.end < time)
+      ?? this.ripples[0];
+    ripple.start = time + delay;
+    ripple.end = ripple.start + 1550;
+    ripple.active = true;
+    ripple.mesh.visible = false;
+    ripple.mesh.scale.setScalar(1.3);
+    ripple.material.opacity = 0;
+  }
+
   #animate(time) {
     this.raf = requestAnimationFrame((next) => this.#animate(next));
     if (!this.lastTime) this.lastTime = time;
@@ -1140,8 +1698,28 @@ export class StarScene {
       : 0;
     this.uniforms.uTime.value = this.reducedMotion ? 8 + this.elapsed : this.elapsed;
     this.uniforms.uMotion.value = speed;
+    this.snowUniforms.uSnowAppear.value = this.reducedMotion
+      ? 0.82
+      : smoothstep(0.7, 3.2, this.elapsed);
+    this.snowUniforms.uGold.value = this.goldenSnowUntil > time
+      ? clamp(Math.min(
+        (time - this.goldenSnowStart) / 300,
+        (this.goldenSnowUntil - time) / 400,
+      ), 0, 1)
+      : 0;
+    this.fireflyUniforms.uFireflyAppear.value = this.reducedMotion
+      ? 0.82
+      : smoothstep(1.2, 4.3, this.elapsed);
 
-    this.targetRotation = clamp(this.targetRotation, -0.72, 0.72);
+    if (this.pointers.size === 0 && Math.abs(this.rotationVelocity) > 0.002) {
+      const before = this.targetRotation;
+      this.targetRotation = clamp(this.targetRotation + this.rotationVelocity * delta, -0.82, 0.82);
+      if (this.targetRotation === before) this.rotationVelocity *= 0.25;
+      this.rotationVelocity *= Math.exp(-delta * 3.2);
+      if (Math.abs(this.rotationVelocity) < 0.002) this.rotationVelocity = 0;
+    }
+
+    this.targetRotation = clamp(this.targetRotation, -0.82, 0.82);
     this.dragRotation += (this.targetRotation - this.dragRotation) * Math.min(1, delta * 5.5);
     this.currentZoom += (this.targetZoom - this.currentZoom) * Math.min(1, delta * 4.5);
     const sway = this.reducedMotion ? 0 : Math.sin(this.elapsed * 0.13) * 0.022;
@@ -1176,8 +1754,9 @@ export class StarScene {
 
     const reveal = this.introDone ? 1 : smoothstep(0.78, 0.97, this.buildProgress);
     const starBreath = 1 + 0.035 * Math.sin(this.elapsed * 1.28);
+    const starHoverBoost = this.hoverTopStar ? 0.2 : 0;
     this.starSprite.scale.setScalar(
-      (0.3 + 0.7 * reveal) * 1.85 * starBreath + celebration * 0.35 + introFlare * 0.8,
+      (0.3 + 0.7 * reveal) * 1.85 * starBreath + celebration * 0.35 + introFlare * 0.8 + starHoverBoost,
     );
     this.starSprite.material.opacity = clamp(
       (0.84 + 0.035 * Math.sin(this.elapsed * 1.1)) * reveal + introFlare * 0.12,
@@ -1186,18 +1765,71 @@ export class StarScene {
     );
     this.starHaloSprite.scale.setScalar(
       (0.3 + 0.7 * reveal) * 3.6 * (1 + 0.04 * Math.sin(this.elapsed * 0.7))
-      + celebration * 0.6 + introFlare * 1.6,
+      + celebration * 0.6 + introFlare * 1.6 + starHoverBoost * 0.7,
     );
     this.starHaloSprite.material.opacity = 0.095 * reveal + celebration * 0.06 + introFlare * 0.1;
     this.galaxyGlow.material.opacity = 0.53 + 0.04 * Math.sin(this.elapsed * 0.5)
       + celebration * 0.06 + introFlare * 0.06;
     this.bloomPass.strength = this.bloomBaseStrength + introFlare * 0.2 + celebration * 0.08;
 
+    for (const ripple of this.ripples) {
+      if (!ripple.active) continue;
+      if (time < ripple.start) {
+        ripple.mesh.visible = false;
+        continue;
+      }
+      const progress = clamp((time - ripple.start) / (ripple.end - ripple.start), 0, 1);
+      if (progress >= 1) {
+        ripple.active = false;
+        ripple.mesh.visible = false;
+        ripple.material.opacity = 0;
+        continue;
+      }
+      const eased = 1 - Math.pow(1 - progress, 2.2);
+      ripple.mesh.visible = true;
+      ripple.mesh.scale.setScalar(1.3 + eased * 7.4);
+      ripple.material.opacity = Math.pow(1 - progress, 1.9) * 0.38;
+    }
+
     if (Math.abs(this.currentZoom - this.targetZoom) > 0.002) {
       this.camera.position.z = this.baseCameraZ + this.currentZoom;
       this.camera.lookAt(0, -0.1, 0);
     } else {
       this.camera.position.z = this.baseCameraZ + this.currentZoom;
+    }
+    this.camera.updateMatrixWorld(true);
+    this.scene.updateMatrixWorld(true);
+
+    // Turn every card into a breathing lantern on the tree and remember where
+    // it is on screen so pointer hover/tap can find it without raycasting.
+    const projected = new THREE.Vector3();
+    for (const lantern of this.cardLanterns) {
+      const introAppear = this.introDone
+        ? 1
+        : smoothstep(lantern.emit, Math.min(1, lantern.emit + 0.09), this.buildProgress);
+      const bornAppear = lantern.bornAt
+        ? smoothstep(lantern.bornAt, lantern.bornAt + 460, time)
+        : 1;
+      const appear = introAppear * bornAppear;
+      const hovered = lantern.card.id === this.hoveredLanternId;
+      const pulse = 0.9 + 0.1 * Math.sin(this.elapsed * 2.15 + lantern.phase * TAU);
+      lantern.sprite.visible = appear > 0.008;
+      lantern.isVisible = appear > 0.55;
+      lantern.material.opacity = clamp(
+        appear * (0.9 + 0.1 * Math.sin(this.elapsed * 1.7 + lantern.phase * TAU))
+          * (hovered ? 1.05 : 0.94),
+        0,
+        1,
+      );
+      lantern.sprite.scale.setScalar(
+        Math.max(0.001, lantern.baseScale * appear * pulse * (hovered ? 1.34 : 1)),
+      );
+      if (lantern.sprite.visible) {
+        lantern.sprite.getWorldPosition(projected);
+        projected.project(this.camera);
+        lantern.screenX = (projected.x * 0.5 + 0.5) * window.innerWidth;
+        lantern.screenY = (-projected.y * 0.5 + 0.5) * window.innerHeight;
+      }
     }
 
     this.composer.render();
@@ -1214,6 +1846,10 @@ export class StarScene {
     this.introRaw = 1;
     this.buildProgress = 1;
     this.uniforms.uBuild.value = 1;
+    if (!this.reducedMotion) {
+      this.#spawnRipple(time, 0);
+      this.#spawnRipple(time, 220);
+    }
     this.onIntroComplete?.();
   }
 
@@ -1225,7 +1861,12 @@ export class StarScene {
   }
 
   celebrate() {
-    this.celebrateUntil = performance.now() + 1600;
+    const now = performance.now();
+    this.celebrateUntil = now + 1600;
+    if (!this.reducedMotion) {
+      this.#spawnRipple(now, 0);
+      this.#spawnRipple(now, 220);
+    }
   }
 
   getTopStarScreenPosition() {
@@ -1275,8 +1916,14 @@ export class StarScene {
     this.canvas.removeEventListener('pointermove', this.boundPointerMove);
     this.canvas.removeEventListener('pointerup', this.boundPointerUp);
     this.canvas.removeEventListener('pointercancel', this.boundPointerCancel);
+    this.canvas.removeEventListener('pointerleave', this.boundPointerLeave);
+    this.canvas.removeEventListener('dblclick', this.boundDoubleClick);
     this.canvas.removeEventListener('wheel', this.boundWheel);
     this.pointMaterial?.dispose();
+    this.snowPoints?.geometry.dispose();
+    this.snowPoints?.material.dispose();
+    this.fireflyPoints?.geometry.dispose();
+    this.fireflyPoints?.material.dispose();
     this.galaxyGlow?.geometry.dispose();
     this.galaxyGlow?.material.map?.dispose();
     this.galaxyGlow?.material.dispose();
@@ -1288,6 +1935,10 @@ export class StarScene {
       orb.halo.material.dispose();
     });
     this.orbTexture?.dispose();
+    this.lanternTexture?.dispose();
+    this.cardLanterns?.forEach((lantern) => lantern.material.dispose());
+    this.rippleGeometry?.dispose();
+    this.ripples?.forEach((ripple) => ripple.material.dispose());
     this.galaxyPoints?.geometry.dispose();
     this.treePoints?.geometry.dispose();
     this.skyPoints?.geometry.dispose();

@@ -12,7 +12,11 @@ const CHIME_NOTES = {
   card: 659.25,
   lit: 880.0,
   close: 523.25,
+  heart: 987.77,
+  secret: 1174.66,
 };
+
+const LIT_SCALE = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66];
 
 /**
  * A tiny generative soundscape built with Web Audio oscillators. Nothing is
@@ -131,12 +135,18 @@ export class StarAudio {
     oscillator.stop(start + duration + 0.05);
   }
 
-  chime(kind = 'card') {
+  chime(kind = 'card', step = 0) {
     if (!this.enabled || !this.context) return;
-    const frequency = CHIME_NOTES[kind] ?? CHIME_NOTES.card;
+    const frequency = kind === 'lit'
+      ? LIT_SCALE[((Math.max(1, step) - 1) % LIT_SCALE.length + LIT_SCALE.length) % LIT_SCALE.length]
+      : CHIME_NOTES[kind] ?? CHIME_NOTES.card;
     const now = this.context.currentTime + 0.01;
     this.#tone(frequency, now, 0.95, 0.04);
     this.#tone(frequency * 1.5, now + 0.09, 0.72, 0.023);
+    if (kind === 'heart' || kind === 'secret') {
+      this.#tone(frequency * 1.25, now + 0.17, 0.82, 0.025);
+      this.#tone(frequency * 1.5, now + 0.28, 0.64, 0.019);
+    }
   }
 
   destroy() {
@@ -148,4 +158,3 @@ export class StarAudio {
     this.master = null;
   }
 }
-

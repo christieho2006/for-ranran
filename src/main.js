@@ -16,18 +16,23 @@ import {
   pickRandomCard,
   validateDraft,
 } from './lib/star-events.js';
+import { renderWishPoster } from './lib/wish-poster.js';
 import { StarScene } from './scene.js';
 import { EXTRA_RELAYS, PRIMARY_RELAYS, StarStore } from './store.js';
 
 const byId = (id) => document.getElementById(id);
 const reduceMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 let reducedMotion = reduceMotionQuery.matches;
+const isLocalHost = ['localhost', '127.0.0.1', '::1'].includes(window.location.hostname);
 
 const campaign = (() => {
   const param = new URLSearchParams(window.location.search).get('campaign');
   const isLocal = ['localhost', '127.0.0.1', '::1'].includes(window.location.hostname);
   return isLocal && param?.startsWith('domi-reran-star-e2e-') ? param : CAMPAIGN_TAG;
 })();
+const PUBLIC_SITE_URL = isLocalHost
+  ? 'https://christieho2006.github.io/for-ranran/'
+  : `${window.location.origin}${window.location.pathname}`;
 
 const elements = {
   sceneCanvas: byId('scene'),
@@ -68,9 +73,15 @@ const elements = {
   viewName: byId('viewName'),
   viewDate: byId('viewDate'),
   nextCardBtn: byId('nextCardBtn'),
+  fireworkBtn: byId('fireworkBtn'),
   writeFromCardBtn: byId('writeFromCardBtn'),
+  posterBtn: byId('posterBtn'),
   hideCardBtn: byId('hideCardBtn'),
   emptyWriteBtn: byId('emptyWriteBtn'),
+  posterDialog: byId('posterDialog'),
+  posterImage: byId('posterImage'),
+  downloadPosterBtn: byId('downloadPosterBtn'),
+  posterStatus: byId('posterStatus'),
   toast: byId('toast'),
 };
 
@@ -89,6 +100,13 @@ let composeTrigger = null;
 let scene = null;
 let fx = null;
 let introAnnounced = false;
+let drawingInFlight = false;
+let posterUrl = '';
+let posterBlob = null;
+let posterGenerating = false;
+let posterFilename = 'ranran-star-wish.png';
+let secretBuffer = '';
+let lastSecretAt = -Infinity;
 
 function formatDate(timestamp) {
   const formatter = new Intl.DateTimeFormat('zh-CN', {
@@ -148,6 +166,28 @@ try {
         y: window.innerHeight * 0.14,
       };
       fx?.celebrate(starPosition.x, starPosition.y);
+    },
+    onLanternClick: (card) => {
+      if (card) openCardById(card.id);
+    },
+    onStarTripleTap: () => {
+      const starPosition = scene?.getTopStarScreenPosition() ?? {
+        x: window.innerWidth * 0.665,
+        y: window.innerHeight * 0.14,
+      };
+      if (!reducedMotion) {
+        fx?.heartBurst(
+          starPosition.x,
+          starPosition.y + Math.min(64, window.innerHeight * 0.06),
+        );
+      }
+      audio.chime('heart');
+      showToast(
+        reducedMotion
+          ? '树梢的小秘密：你找到了心的彩蛋 ✦'
+          : '树梢的小秘密：一场心形星雨落下来了 ✦',
+        { duration: 4500 },
+      );
     },
   });
   document.body.classList.add('has-webgl');
@@ -281,7 +321,7 @@ function syncTextFor(state) {
       : '星河暂时没有回应，仍可点亮并写下贺卡，稍后会自动送出。';
   }
   if (state.cards.length === 0) return '星河正在等第一张贺卡。';
-  return `星河里已有 ${state.cards.length} 张贺卡。`;
+  return `星河里已有 ${state.cards.length} 张贺卡 · 点击树上的小星也能读信。`;
 }
 
 function renderState(state) {
@@ -294,6 +334,7 @@ function renderState(state) {
   elements.syncNote.dataset.state = state.sync;
   document.body.classList.toggle('has-lit', state.hasLit);
   elements.lightCount.setAttribute('aria-label', `${state.litCount} 个`);
+  scene?.setCardLanterns(state.cards);
 }
 
 function readDraft() {
@@ -368,9 +409,11 @@ function setSubmitting(active, mode = 'card') {
 // ---------------------------------------------------------------------------
 // Dialog orchestration
 // ---------------------------------------------------------------------------
-function openDialog(dialog) {
-  for (const other of document.querySelectorAll('dialog[open]')) {
-    if (other !== dialog) other.close();
+function openDialog(dialog, { stack = false } = {}) {
+  if (!stack) {
+    for (const other of document.querySelectorAll('dialog[open]')) {
+      if (other !== dialog) other.close();
+    }
   }
   if (!dialog.open) dialog.showModal();
   document.documentElement.classList.add('modal-open');
@@ -381,13 +424,21 @@ function closeDialog(dialog) {
 }
 
 function afterDialogsClosed() {
-  if (!document.querySelector('dialog[open]')) {
+  const activeDialog = currentModalDialog();
+  if (!activeDialog) {
     document.documentElement.classList.remove('modal-open');
     hideToast();
+    return;
+  }
+  if (
+    elements.toast.classList.contains('is-visible')
+    && elements.toast.parentElement !== activeDialog
+  ) {
+    activeDialog.append(elements.toast);
   }
 }
 
-for (const dialog of [elements.composeDialog, elements.cardDialog]) {
+for (const dialog of [elements.composeDialog, elements.cardDialog, elements.posterDialog]) {
   dialog.addEventListener('close', afterDialogsClosed);
   dialog.addEventListener('click', (event) => {
     if (event.target === dialog) closeDialog(dialog);
@@ -451,7 +502,7 @@ function revealCardMessage(message) {
   tick();
 }
 
-function setCardDialogFilled(card, { animate = true } = {}) {
+function setCardDialogFilled(card, { animate = true, flip = false } = {}) {
   elements.cardEmpty.hidden = true;
   elements.cardFilled.hidden = false;
   currentCard = card;
@@ -472,13 +523,24 @@ function setCardDialogFilled(card, { animate = true } = {}) {
   revealCardMessage(card.message);
 
   if (animate && !reducedMotion) {
-    elements.viewCard.classList.remove('is-entering');
-    void elements.viewCard.offsetWidth;
-    elements.viewCard.classList.add('is-entering');
+    for (const animation of elements.viewCard.getAnimations?.() ?? []) animation.cancel();
+    if (flip) {
+      elements.viewCard.animate(
+        [
+          { transform: 'perspective(900px) rotateY(-72deg) scale(.96)', opacity: 0.2 },
+          { transform: 'perspective(900px) rotateY(0deg) scale(1)', opacity: 1 },
+        ],
+        { duration: 460, easing: 'cubic-bezier(.2,.76,.25,1)' },
+      );
+    } else {
+      elements.viewCard.classList.remove('is-entering');
+      void elements.viewCard.offsetWidth;
+      elements.viewCard.classList.add('is-entering');
+    }
   }
 }
 
-function openRandomCard({ excludeId = currentCard?.id ?? null } = {}) {
+function openRandomCard({ excludeId = currentCard?.id ?? null, flip = false } = {}) {
   const snapshot = store.getSnapshot();
   if (snapshot.cards.length === 0) {
     openEmptyCard();
@@ -486,7 +548,16 @@ function openRandomCard({ excludeId = currentCard?.id ?? null } = {}) {
   }
   const card = pickRandomCard(snapshot.cards, excludeId);
   lastShownCardId = card.id;
-  setCardDialogFilled(card);
+  setCardDialogFilled(card, { flip });
+  openDialog(elements.cardDialog);
+  audio.chime('card');
+}
+
+function openCardById(cardId) {
+  const card = store.getSnapshot().cards.find((candidate) => candidate.id === cardId);
+  if (!card) return;
+  lastShownCardId = card.id;
+  setCardDialogFilled(card, { animate: true });
   openDialog(elements.cardDialog);
   audio.chime('card');
 }
@@ -557,7 +628,7 @@ elements.composeForm.addEventListener('submit', async (event) => {
     resetComposeForm();
     setSubmitting(false);
     closeDialog(elements.composeDialog);
-    audio.chime('lit');
+    audio.chime('lit', result.snapshot.litCount);
     celebrate();
     openSpecificCard(submittedCard, {
       toastMessage: result.shared
@@ -578,7 +649,7 @@ elements.lightOnlyBtn.addEventListener('click', async () => {
   try {
     const result = await store.addLight();
     closeDialog(elements.composeDialog);
-    audio.chime('lit');
+    audio.chime('lit', result.snapshot.litCount);
     celebrate();
     showToast(
       result.shared
@@ -599,12 +670,48 @@ elements.lightOnlyBtn.addEventListener('click', async () => {
 // ---------------------------------------------------------------------------
 // Random card flow
 // ---------------------------------------------------------------------------
-elements.drawBtn.addEventListener('click', () => {
-  openRandomCard({ excludeId: lastShownCardId });
-});
+async function drawCardWithMeteor() {
+  if (drawingInFlight) return;
+  const snapshot = store.getSnapshot();
+  if (snapshot.cards.length === 0) {
+    openRandomCard({ excludeId: lastShownCardId });
+    return;
+  }
+  if (scene && !scene.introDone) {
+    scene.skipIntro();
+    await new Promise((resolve) => window.setTimeout(resolve, 180));
+  }
+  if (!fx || reducedMotion) {
+    openRandomCard({ excludeId: lastShownCardId });
+    return;
+  }
+
+  drawingInFlight = true;
+  elements.drawBtn.disabled = true;
+  elements.drawBtn.setAttribute('aria-busy', 'true');
+  elements.drawBtn.classList.add('is-waiting');
+  try {
+    const starPosition = scene?.getTopStarScreenPosition() ?? {
+      x: window.innerWidth * 0.65,
+      y: window.innerHeight * 0.2,
+    };
+    await fx.deliverStar(starPosition.x, starPosition.y, { duration: 1050 });
+    openRandomCard({ excludeId: lastShownCardId });
+  } catch (error) {
+    console.warn('Meteor delivery failed', error);
+    openRandomCard({ excludeId: lastShownCardId });
+  } finally {
+    drawingInFlight = false;
+    elements.drawBtn.disabled = false;
+    elements.drawBtn.removeAttribute('aria-busy');
+    elements.drawBtn.classList.remove('is-waiting');
+  }
+}
+
+elements.drawBtn.addEventListener('click', drawCardWithMeteor);
 
 elements.nextCardBtn.addEventListener('click', () => {
-  openRandomCard({ excludeId: currentCard?.id ?? null });
+  openRandomCard({ excludeId: currentCard?.id ?? null, flip: true });
 });
 
 elements.emptyWriteBtn.addEventListener('click', () => {
@@ -631,10 +738,91 @@ elements.hideCardBtn.addEventListener('click', () => {
     return;
   }
   const next = pickRandomCard(remaining, hiddenId);
-  setCardDialogFilled(next);
+  setCardDialogFilled(next, { flip: true });
   lastShownCardId = next.id;
   audio.chime('card');
   showToast('这张贺卡不会再出现在你的星河里。');
+});
+
+// ---------------------------------------------------------------------------
+// Let the current greeting bloom into particle text in the night sky
+// ---------------------------------------------------------------------------
+elements.fireworkBtn.addEventListener('click', () => {
+  if (!currentCard) return;
+  const message = currentCard.message;
+  stopMessageReveal();
+  closeDialog(elements.cardDialog);
+  if (!fx) {
+    showToast('这片星空暂时没能绽开烟花，再试一次吧。');
+    return;
+  }
+  fx.textFirework(message);
+  scene?.celebrate();
+  audio.chime('heart');
+  showToast('祝福正在夜空中绽放 ✦', { duration: 4300 });
+});
+
+// ---------------------------------------------------------------------------
+// Build and save a portrait star wish card with a real QR code
+// ---------------------------------------------------------------------------
+async function openPoster() {
+  if (!currentCard || posterGenerating) return;
+  posterGenerating = true;
+  const originalLabel = elements.posterBtn.textContent;
+  elements.posterBtn.disabled = true;
+  elements.posterBtn.textContent = '正在画星愿卡…';
+  const card = currentCard;
+  try {
+    await document.fonts?.load?.('110px "Ma Shan Zheng"', card.message);
+    await document.fonts?.ready;
+    const canvas = renderWishPoster({
+      card,
+      litCount: store.getSnapshot().litCount,
+      url: PUBLIC_SITE_URL,
+      dateText: formatDate(card.createdAt),
+    });
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+    if (!blob) throw new Error('poster blob was empty');
+    if (posterUrl) URL.revokeObjectURL(posterUrl);
+    posterBlob = blob;
+    posterUrl = URL.createObjectURL(blob);
+    posterFilename = `ranran-star-wish-${card.id.slice(0, 6)}.png`;
+    elements.posterImage.src = posterUrl;
+    elements.posterImage.alt = `专属星愿卡，来自${card.name}：${card.message.replace(/\s+/g, ' ').slice(0, 64)}`;
+    try {
+      await elements.posterImage.decode?.();
+    } catch {
+      // The browser can still paint the image normally if decode() is missing.
+    }
+    elements.posterStatus.textContent = '星愿卡已经生成，可以保存或分享。';
+    openDialog(elements.posterDialog, { stack: true });
+    audio.chime('card');
+  } catch (error) {
+    console.warn('Wish poster could not be drawn', error);
+    showToast('星愿卡暂时没能画好，再试一次吧。');
+  } finally {
+    posterGenerating = false;
+    elements.posterBtn.disabled = false;
+    elements.posterBtn.textContent = originalLabel;
+  }
+}
+
+elements.posterBtn.addEventListener('click', openPoster);
+
+elements.downloadPosterBtn.addEventListener('click', () => {
+  if (!posterBlob || !posterUrl) {
+    showToast('星愿卡还在准备中，请稍等一下。');
+    return;
+  }
+  const link = document.createElement('a');
+  link.href = posterUrl;
+  link.download = posterFilename;
+  link.rel = 'noopener';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  elements.posterStatus.textContent = '星愿卡已保存。';
+  showToast('星愿卡已保存，可以发给朋友了。');
 });
 
 // ---------------------------------------------------------------------------
@@ -693,9 +881,30 @@ reduceMotionQuery.addEventListener?.('change', (event) => {
   renderCount(lastCountTarget);
 });
 
+window.addEventListener('keydown', (event) => {
+  if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+  const target = event.target;
+  if (target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"]')) return;
+  if (event.key.length !== 1) return;
+  secretBuffer = (secretBuffer + event.key.toLowerCase()).slice(-16);
+  if (secretBuffer.endsWith('ranran') && performance.now() - lastSecretAt > 10000) {
+    lastSecretAt = performance.now();
+    secretBuffer = '';
+    scene?.triggerGoldenSnow(8000);
+    fx?.burst(window.innerWidth * 0.52, window.innerHeight * 0.23, {
+      count: 24,
+      power: 1.1,
+      star: true,
+    });
+    audio.chime('secret');
+    showToast('金色雪花落下来了 ✦ 你找到了星河的小暗号。', { duration: 4600 });
+  }
+});
+
 window.addEventListener('pagehide', (event) => {
   if (event.persisted) return;
   stopMessageReveal();
+  if (posterUrl) URL.revokeObjectURL(posterUrl);
   store.destroy();
   scene?.destroy();
   fx?.destroy();
@@ -709,8 +918,12 @@ if (['localhost', '127.0.0.1', '::1'].includes(window.location.hostname)) {
     store,
     scene,
     fx,
+    audio,
     openCompose,
     openRandomCard,
+    openCardById,
+    openPoster,
+    drawCardWithMeteor,
     get currentCard() { return currentCard; },
   };
 }

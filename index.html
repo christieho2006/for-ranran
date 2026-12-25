@@ -273,13 +273,40 @@
             <button id="nextCardBtn" class="btn btn--primary" type="button">
               再捞一张 <span class="btn__reel" aria-hidden="true">↻</span>
             </button>
-            <button id="writeFromCardBtn" class="btn btn--ghost" type="button">我也写一张</button>
+            <button id="fireworkBtn" class="btn btn--ghost" type="button">
+              让祝福绽放 <span class="btn__star" aria-hidden="true">✦</span>
+            </button>
           </div>
           <div class="card-view__small">
+            <button id="posterBtn" class="text-btn" type="button">保存专属星愿卡</button>
+            <button id="writeFromCardBtn" class="text-btn" type="button">我也写一张</button>
             <button id="hideCardBtn" class="text-btn" type="button">不再看这张</button>
             <button class="text-btn" type="button" data-close="card">把星光收好</button>
           </div>
         </div>
+      </div>
+    </dialog>
+
+    <dialog id="posterDialog" class="dialog dialog--poster" aria-labelledby="posterTitle">
+      <div class="poster-view">
+        <div class="modal__top">
+          <p class="eyebrow modal__eyebrow">STAR WISH CARD <span aria-hidden="true">·</span> 专属星愿卡</p>
+          <button class="close-btn" type="button" data-close="poster" aria-label="关闭星愿卡">
+            <span aria-hidden="true">×</span>
+          </button>
+        </div>
+        <h2 class="sr-only" id="posterTitle">保存专属星愿卡</h2>
+        <div class="poster-frame">
+          <img id="posterImage" alt="" />
+        </div>
+        <p class="poster-hint">长按图片也可保存 · 扫右下角二维码回到这片星河</p>
+        <div class="poster-actions">
+          <button id="downloadPosterBtn" class="btn btn--primary" type="button">
+            保存这张星愿卡 <span aria-hidden="true">↓</span>
+          </button>
+          <button class="btn btn--ghost" type="button" data-close="poster">回到星河</button>
+        </div>
+        <p class="sr-only" id="posterStatus" role="status" aria-live="polite"></p>
       </div>
     </dialog>
 
