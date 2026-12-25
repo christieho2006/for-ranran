@@ -48,10 +48,6 @@
         <span class="brand__mark" aria-hidden="true">✦</span>
         <span>DOMI <i>×</i> RANRAN</span>
       </a>
-      <p class="topbar__edition">
-        橙光星河 <span aria-hidden="true">·</span> 2026
-        <span aria-hidden="true">·</span> <span id="timeMood">暮色</span>
-      </p>
       <div class="topbar__tools">
         <button id="skipIntroBtn" class="skip-intro" type="button" aria-label="跳过入场动画">
           <span class="skip-intro__label">跳过<span class="skip-intro__long">入场</span></span>
@@ -89,11 +85,7 @@
           <span class="eyebrow__line" aria-hidden="true"></span>
           MERRY CHRISTMAS <span aria-hidden="true">·</span> FOR RANRAN
         </p>
-        <h1 id="heroTitle">
-          <span class="hero__pre">把一整片</span>
-          <span class="hero__accent">橙光星河</span>
-          <span class="hero__post">送给然然</span>
-        </h1>
+        <h1 id="heroTitle" class="sr-only">橙光星河 · 送给然然</h1>
         <p class="lede">
           愿每一粒绕过夜空的星屑，<br />
           都替我把“圣诞快乐”说给你听。
@@ -119,8 +111,9 @@
             <span id="syncText">正在连接星河…</span>
           </p>
           <div class="mini-actions" role="group" aria-label="更多玩法">
-            <button id="shakeTreeBtn" class="mini-action" type="button">摇一摇树</button>
-            <button id="constellationBtn" class="mini-action" type="button">星座连线</button>
+            <button id="giftBtn" class="mini-action mini-action--gift" type="button">
+              domi的礼物
+            </button>
             <button id="doodleBtn" class="mini-action" type="button" aria-pressed="false">
               星尘涂鸦
             </button>
@@ -132,6 +125,7 @@
     <footer class="footer">
       <span class="footer__dust"><span id="dustCount">90,000+</span> 颗星屑正在为然然发光</span>
       <span class="footer__hint">
+        <span id="timeMood">暮色</span> <i aria-hidden="true">·</i>
         拖动星空旋转 <i aria-hidden="true">·</i> 滚轮缩放 <i aria-hidden="true">·</i>
         点击落下一把星屑
       </span>
@@ -365,38 +359,27 @@
       </div>
     </dialog>
 
-    <dialog id="constellationDialog" class="dialog dialog--game" aria-labelledby="constellationTitle">
-      <div class="game-view">
-        <div class="modal__top">
-          <p class="eyebrow modal__eyebrow">
-            CONNECT THE STARS <span aria-hidden="true">·</span> 星座连线
-          </p>
-          <button class="close-btn" type="button" data-close="game" aria-label="关闭星座连线">
-            <span aria-hidden="true">×</span>
-          </button>
-        </div>
-        <h2 class="game-title" id="constellationTitle">
-          把散落的星，<span>连成今晚的星座。</span>
-        </h2>
-        <div class="game-tabs" role="group" aria-label="选择要连成的星座">
-          <button class="game-tab" type="button" data-shape="heart" aria-pressed="true">心形</button>
-          <button class="game-tab" type="button" data-shape="tree" aria-pressed="false">圣诞树</button>
-          <button class="game-tab" type="button" data-shape="star" aria-pressed="false">五角星</button>
-        </div>
-        <div id="constellationBoard" class="constellation-board">
-          <svg class="constellation-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-            <polyline id="constellationLine" points=""></polyline>
-          </svg>
-          <div id="constellationNodes" class="constellation-nodes"></div>
-        </div>
-        <div id="constellationReward" class="constellation-reward" hidden>
-          <p class="constellation-reward__eyebrow">星座已点亮</p>
-          <p id="constellationBlessing" class="constellation-reward__text"></p>
-          <button id="constellationAgainBtn" class="btn btn--primary" type="button">再连一次</button>
-        </div>
-        <p id="constellationHint" class="game-hint" role="status" aria-live="polite">
-          从第 1 颗星开始，按顺序点亮。
+
+
+    <dialog id="giftDialog" class="dialog dialog--gift" aria-labelledby="giftTitle">
+      <div class="gift-message">
+        <p class="gift-message__eyebrow">A GIFT FROM DOMI <span aria-hidden="true">✦</span></p>
+        <h2 class="sr-only" id="giftTitle">domi的礼物</h2>
+        <p class="gift-message__line gift-message__greeting" style="--line: 0">To my椰蓉：</p>
+        <p class="gift-message__line gift-message__wish" style="--line: 1">
+          收下这片星空，<br />名为<strong>永恒礼物</strong>。
         </p>
+        <p class="gift-message__line gift-message__wish gift-message__wish--small" style="--line: 2">
+          我珍爱你们，<br />和星光一样真切。
+        </p>
+        <button
+          class="btn btn--primary gift-message__line gift-message__close"
+          style="--line: 3"
+          type="button"
+          data-close="gift"
+        >
+          收下这片星光
+        </button>
       </div>
     </dialog>
 

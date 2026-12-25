@@ -1207,6 +1207,8 @@ export class StarScene {
     this.dragStartRotation = 0;
     this.targetRotation = 0;
     this.targetZoom = 0;
+    this.minZoom = -12;
+    this.maxZoom = 9;
     this.currentZoom = 0;
     this.pointers = new Map();
     this.pinch = null;
@@ -1222,9 +1224,6 @@ export class StarScene {
     this.goldenSnowUntil = 0;
     this.celebrateUntil = 0;
     this.doodleMode = false;
-    this.shakeStart = 0;
-    this.shakeEnd = 0;
-    this.shakeCooldownUntil = 0;
     this.timeMood = TIME_BACKGROUNDS[timeMood] ? timeMood : 'dusk';
     this.layoutCache = { width: 1, height: 1, mobile: false };
     this.mobileSafeArea = null;
@@ -1498,7 +1497,12 @@ export class StarScene {
         const [first, second] = [...this.pointers.values()];
         const distance = Math.max(1, Math.hypot(first.x - second.x, first.y - second.y));
         const ratio = distance / this.pinch.distance;
-        this.targetZoom = clamp(this.pinch.startZoom + (1 - ratio) * 5.6, -3.3, 3.2);
+        const zoomSpan = Math.max(this.baseCameraZ * 0.64, 5);
+        this.targetZoom = clamp(
+          this.pinch.startZoom + (1 - ratio) * zoomSpan,
+          this.minZoom,
+          this.maxZoom,
+        );
         return;
       }
       if (pointer.fromPinch) return;
@@ -1508,8 +1512,8 @@ export class StarScene {
       }
 
       if (this.pointers.size === 1) {
-        const turn = deltaX * 0.0028;
-        this.targetRotation = clamp(this.targetRotation + turn, -0.82, 0.82);
+        const turn = deltaX * 0.0032;
+        this.targetRotation += turn;
         const velocity = turn / seconds;
         this.rotationVelocity = clamp(this.rotationVelocity * 0.65 + velocity * 0.35, -1.5, 1.5);
       }
@@ -1550,7 +1554,11 @@ export class StarScene {
     };
     this.boundWheel = (event) => {
       event.preventDefault();
-      this.targetZoom = clamp(this.targetZoom + event.deltaY * 0.0022, -3.3, 3.2);
+      this.targetZoom = clamp(
+        this.targetZoom + event.deltaY * 0.0075,
+        this.minZoom,
+        this.maxZoom,
+      );
     };
 
     this.canvas.addEventListener('pointerdown', this.boundPointerDown);
@@ -1698,10 +1706,13 @@ export class StarScene {
       }
     } else {
       baseZ = 17.0;
-      this.world.position.x = (0.665 * 2 - 1) * (baseZ * tanHalf * aspect);
+      this.world.position.x = 0;
       this.world.position.y = -0.36;
     }
     this.baseCameraZ = baseZ;
+    this.minZoom = 4.7 - baseZ;
+    this.maxZoom = Math.max(9, baseZ * 0.55);
+    this.targetZoom = clamp(this.targetZoom, this.minZoom, this.maxZoom);
     this.currentZoom = this.targetZoom;
     this.camera.position.set(0, 2.05, baseZ);
     this.camera.lookAt(0, -0.1, 0);
@@ -1721,7 +1732,7 @@ export class StarScene {
    * sky is perspective-projected.
    */
   #fitMobileCamera(topTarget, bottomTarget, {
-    minTopFraction = 0.36,
+    minTopFraction = 0.28,
     maxTopFraction = 0.62,
   } = {}) {
     const height = this.layoutCache.height;
@@ -1794,14 +1805,6 @@ export class StarScene {
     return next;
   }
 
-  shakeTree() {
-    const now = performance.now();
-    if (!this.introDone || now < this.shakeCooldownUntil) return false;
-    this.shakeStart = now;
-    this.shakeEnd = now + 1500;
-    this.shakeCooldownUntil = now + 2400;
-    return true;
-  }
 
   setTimeMood(mood) {
     if (!TIME_BACKGROUNDS[mood]) return;
@@ -1941,14 +1944,11 @@ export class StarScene {
       : smoothstep(1.2, 4.3, this.elapsed);
 
     if (this.pointers.size === 0 && Math.abs(this.rotationVelocity) > 0.002) {
-      const before = this.targetRotation;
-      this.targetRotation = clamp(this.targetRotation + this.rotationVelocity * delta, -0.82, 0.82);
-      if (this.targetRotation === before) this.rotationVelocity *= 0.25;
+      this.targetRotation += this.rotationVelocity * delta;
       this.rotationVelocity *= Math.exp(-delta * 3.2);
       if (Math.abs(this.rotationVelocity) < 0.002) this.rotationVelocity = 0;
     }
 
-    this.targetRotation = clamp(this.targetRotation, -0.82, 0.82);
     this.dragRotation += (this.targetRotation - this.dragRotation) * Math.min(1, delta * 5.5);
     this.currentZoom += (this.targetZoom - this.currentZoom) * Math.min(1, delta * 4.5);
     const sway = this.reducedMotion ? 0 : Math.sin(this.elapsed * 0.13) * 0.022;
@@ -1956,21 +1956,6 @@ export class StarScene {
     this.galaxySpin.rotation.y = this.elapsed * (this.reducedMotion ? 0.01 : 0.028)
       + celebration * 0.06 + introFlare * 0.025;
     this.treeGroup.rotation.y = this.reducedMotion ? 0 : Math.sin(this.elapsed * 0.2) * 0.022;
-    let shakeRoll = 0;
-    let shakeX = 0;
-    let shakeLift = 0;
-    if (!this.reducedMotion && time >= this.shakeStart && time < this.shakeEnd) {
-      const shakeProgress = (time - this.shakeStart) / (this.shakeEnd - this.shakeStart);
-      const envelope = Math.pow(Math.sin(Math.PI * shakeProgress), 0.7);
-      const wobble = Math.sin(shakeProgress * Math.PI * 2 * 4.2);
-      shakeRoll = wobble * envelope * 0.072;
-      shakeX = wobble * envelope * 0.15;
-      shakeLift = Math.sin(shakeProgress * Math.PI * 2 * 8.4) * envelope * 0.038;
-    }
-    this.treeGroup.rotation.z = shakeRoll;
-    this.treeGroup.position.x = shakeX;
-    this.treeGroup.position.y = shakeLift;
-
     // Two warm lights climb the cone in opposite directions and leave every
     // particle behind them. They fade as they meet, handing the light to the
     // star at the top.

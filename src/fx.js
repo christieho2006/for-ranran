@@ -62,7 +62,7 @@ export class StarFx {
     this.firework = null;
     this.deliveries = [];
     this.heartBursts = [];
-    this.treeRain = [];
+    this.starRain = [];
     this.doodles = [];
     this.glowCache = new Map();
     this.width = window.innerWidth;
@@ -142,40 +142,39 @@ export class StarFx {
     if (this.dust.length > 520) this.dust.splice(0, this.dust.length - 520);
   }
 
-  /**
-   * A gentle waterfall of sparks from the tree when someone shakes it.
-   * Geometry is in viewport pixels, supplied from the projected tree bounds.
-   */
-  rainFromTree(geometry = {}, count = 240) {
-    const {
-      centerX = window.innerWidth * 0.67,
-      topY = window.innerHeight * 0.12,
-      baseY = window.innerHeight * 0.78,
-      halfWidth = Math.min(window.innerWidth, window.innerHeight) * 0.22,
-    } = geometry;
-    if (![centerX, topY, baseY, halfWidth].every(Number.isFinite)) return;
+  /** A wide, slow-moving curtain of star dust for domi's gift. */
+  giftRain(count = 680) {
     const amount = Math.round(count * (this.reducedMotion ? 0.45 : 1));
     const colors = ['#ffe5ad', '#ffc571', '#ffb055', '#fff2d6', '#ffd38d'];
     for (let index = 0; index < amount; index += 1) {
-      const depth = Math.pow(Math.random(), 0.72);
-      const widthAtHeight = halfWidth * (0.06 + depth * 0.94);
-      this.treeRain.push({
-        x: centerX + randomBetween(-1, 1) * widthAtHeight * 0.84,
-        y: topY + (baseY - topY) * depth + randomBetween(-16, 16),
-        vx: randomBetween(-17, 17),
-        vy: randomBetween(25, 95),
-        gravity: randomBetween(28, 70),
-        drag: randomBetween(0.35, 1.0),
+      this.starRain.push({
+        x: randomBetween(0, this.width),
+        y: randomBetween(-this.height * 0.45, this.height * 0.18),
+        vx: randomBetween(-24, 24),
+        vy: randomBetween(95, 255),
+        gravity: randomBetween(8, 32),
+        drag: randomBetween(0.1, 0.36),
         age: 0,
-        life: randomBetween(1.9, 3.6),
-        size: randomBetween(0.9, 2.4),
+        life: randomBetween(3.2, 5.8),
+        size: randomBetween(1.15, 3.0),
         phase: randomBetween(0, TAU),
         color: colors[Math.floor(Math.random() * colors.length)],
-        star: Math.random() > 0.84,
+        star: Math.random() > 0.64,
       });
     }
-    if (this.treeRain.length > 560) {
-      this.treeRain.splice(0, this.treeRain.length - 560);
+    if (this.starRain.length > 950) {
+      this.starRain.splice(0, this.starRain.length - 950);
+    }
+  }
+
+  /** Send a shower of shooting stars in quick succession. */
+  meteorShower(count = 26) {
+    const amount = Math.max(4, Math.round(count * (this.reducedMotion ? 0.45 : 1)));
+    for (let index = 0; index < amount; index += 1) {
+      const delay = 30 + index * randomBetween(55, 115);
+      window.setTimeout(() => {
+        if (this.running) this.#spawnShooter();
+      }, delay);
     }
   }
 
@@ -472,12 +471,12 @@ export class StarFx {
       ctx.restore();
     }
 
-    // Tree-shake rain: long-lived warm sparks trickling down from the cone.
-    for (let index = this.treeRain.length - 1; index >= 0; index -= 1) {
-      const particle = this.treeRain[index];
+    // Gift stardust rain: long-lived warm sparks falling across the screen.
+    for (let index = this.starRain.length - 1; index >= 0; index -= 1) {
+      const particle = this.starRain[index];
       particle.age += delta;
       if (particle.age >= particle.life) {
-        this.treeRain.splice(index, 1);
+        this.starRain.splice(index, 1);
         continue;
       }
       particle.vx *= Math.max(0, 1 - particle.drag * delta);
@@ -491,6 +490,14 @@ export class StarFx {
       if (alpha <= 0.01) continue;
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
+      const trailLength = particle.size * 9 + 8;
+      ctx.globalAlpha = alpha * 0.32;
+      ctx.strokeStyle = particle.color;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(particle.x, particle.y - trailLength);
+      ctx.lineTo(particle.x, particle.y);
+      ctx.stroke();
       if (particle.star) {
         drawCrossStar(ctx, particle.x, particle.y, particle.size * 2.5, alpha, particle.color);
       } else {
