@@ -1,0 +1,90 @@
+# 橙光星河 · 给然然的圣诞树
+
+一棵种在浏览器里的橙色粒子圣诞树。树脚下是缓缓旋转的橙金星河；点一颗星，写一张会发光的贺卡，再从银河里随机捞起一封别人留下的信。
+
+> 已有 **？** 个椰蓉为 domi 点亮星星，你愿意一起为然然点亮这片星空吗？
+>
+> 页面里的「？」会变成实时人数：每个浏览器第一次点亮时计一位，重复写贺卡不会重复计数。
+
+**在线体验**：<https://christieho2006.github.io/for-ranran/>  
+**GitHub 仓库**：<https://github.com/christieho2006/for-ranran>
+
+![橙光星河桌面预览](docs/preview-desktop.jpg)
+
+<p align="center"><img src="docs/preview-mobile.jpg" width="270" alt="橙光星河手机竖屏预览" /></p>
+
+## 有什么
+
+- **橙色粒子圣诞树**：约 9.2 万颗星屑组成的圆锥树身、四股金色灯带、树梢星芒与银河星盘；WebGL + Three.js 实时渲染，带轻量 Bloom，无任何外部图片或 3D 模型。
+- **会呼吸的夜空**：银河缓慢自转、星屑明灭、随机流星、点击星尘、桌面端拖拽旋转/滚轮缩放。手机端会根据文字和按钮的位置自动把树拟合进安全区域。
+- **打字写贺卡**：名字选填，180 字以内；边写边预览，三张信纸可选，写完后以「打字机」节奏展开。支持表单校验、长度计数与 16 字署名上限。
+- **随机捞一张别人的贺卡**：`在银河里捞一张贺卡` 会从所有已共享的来信里随机挑一张；「再捞一张」会避免立刻重复，「不再看这张」只在当前浏览器隐藏。
+- **共享点亮人数**：无需注册。每张贺卡或「只点亮一颗星」都会以签名公开事件写入公共 Nostr 中继；所有访客从同一批中继读取，所以人数和贺卡是真正共享的。
+- **弱网也不丢心意**：写好的贺卡先写入本机 outbox，网络不通时先显示为本地星河来信，下次打开页面自动重试送达。
+- **可选声音**：右上角「声音」用 Web Audio 合成轻柔和弦与铃音，默认关闭，不会自动播放。
+- **分享**：优先调用系统分享面板，否则复制带当前人数的分享文案与链接。
+- **可访问性与动效偏好**：语义化按钮与表单、键盘可操作、焦点样式、`prefers-reduced-motion` 时会收敛动效。已通过 axe 核心 WCAG A/AA 自动检查。
+
+## 贺卡存在哪里？
+
+没有自建数据库，也没有需要暴露在浏览器里的服务端密钥。
+
+1. 每个浏览器在本地生成一个随机密钥，并把它保存在 `localStorage`；同一个浏览器的后续访问沿用同一个身份。
+2. 贺卡和「点亮」事件用这个密钥签名，发布到 `src/store.js` 里的公共 Nostr 中继（`kind: 30078`，自定义 campaign 标签）。
+3. 页面读取同名 campaign 标签的全部事件，按 `pubkey` 去重统计点亮人数；同一人写多张贺卡只计一位。
+4. 读取与发布事件都经过大小、campaign、payload 与长度校验；内容只以 `textContent` 渲染，不解析用户 HTML。
+
+**请把贺卡当作公开明信片**：文案会出现在公共中继上，任何拿到链接的人都能捞到。请不要写电话、地址等隐私信息。`不再看这张` 仅对当前浏览器生效，并不是全站删除/举报。
+
+想要一个全新的空星河，把 `src/lib/star-events.js` 里的 `CAMPAIGN_TAG` 换成新字符串即可，旧事件不会再被读取。想换成自己的中继，改 `src/store.js` 的 `PRIMARY_RELAYS` / `EXTRA_RELAYS`。
+
+## 本地运行
+
+需要 Node.js 20+（CI 使用 Node 22）。
+
+```bash
+npm install
+npm run dev
+npm test
+npm run build
+npm run preview
+```
+
+本机调试时可以用 `?campaign=domi-reran-star-e2e-<任意后缀>` 把读写隔离到测试星河（这个覆盖只允许 `localhost` / `127.0.0.1`，线上会忽略）。
+
+## 部署到 GitHub Pages
+
+仓库已经包含 [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)。把代码推到 `main` 分支后：
+
+1. 进入仓库 **Settings → Pages**，把 **Source** 设为 **GitHub Actions**（或运行一次 `gh api --method POST repos/<owner>/<repo>/pages -f build_type=workflow`）。
+2. `Deploy to GitHub Pages` workflow 会执行 `npm ci`、`npm test`、`npm run build` 并发布 `dist/`。
+3. 在 Actions 或 Pages 设置里拿到最终地址。
+
+构建使用相对资源路径（`vite.config.js` 的 `base: './'`），放在 `<用户名>.github.io/<仓库名>/` 也能正常加载。
+
+## 想改成自己的故事
+
+- 文案、署名与「椰蓉 / domi / 然然」：直接改 `index.html` 的 Hero 与弹窗文字；`src/main.js` 里有分享文案。
+- 颜色、粒子数量、树形与摄像机安全区：`src/scene.js` 顶部的调色板与 `addTree` / `addGalaxy` / `#fitMobileCamera`。
+- 每张信纸的配色：`src/style.css` 里的 `.wish-card--amber` / `--peach` / `--cream`。
+- 只想要一个完全静态的页面：把 `StarStore` 替换成你的 API 或 `localStorage` 实现即可，界面只依赖它返回的 `cards` / `litCount` / `sync`。
+
+## 技术栈与文件
+
+- [Vite](https://vite.dev/) · [Three.js](https://threejs.org/) · [nostr-tools](https://github.com/nbd-wtf/nostr-tools)
+- `src/scene.js`：程序化粒子、着色器、Bloom、自适应相机
+- `src/store.js`：公开中继读写、签名、缓存、outbox、去重统计
+- `src/lib/star-events.js`：纯函数校验、事件解析、随机抽取
+- `src/fx.js`：流星与点击星屑；`src/audio.js`：可选的 Web Audio 环境声
+- `src/main.js` / `src/style.css`：界面、弹窗、无障碍与响应式
+- `tests/`：Node 原生测试，覆盖校验、解析、随机抽取、去重与离线重试
+
+## 字体与致谢
+
+- 项目灵感来自 [zwxll/galaxy-christmas-tree](https://github.com/zwxll/galaxy-christmas-tree) 的星河粒子圣诞树。本仓库的代码、粒子造型、界面与贺卡玩法均为重新实现，没有复制原仓库的代码或素材。
+- 中文字体：**Ma Shan Zheng**（已按使用字符子集化）；西文字体：**Cormorant Garamond**。二者均采用 SIL Open Font License 1.1，许可文本在 [`public/licenses/`](public/licenses/)。
+- 无需任何分析脚本、广告、追踪器或第三方运行时 CDN。
+
+## License
+
+[MIT](LICENSE)（字体按其自身的 OFL 许可分发）。

@@ -1,0 +1,695 @@
+import '@fontsource/cormorant-garamond/latin-500.css';
+import '@fontsource/cormorant-garamond/latin-500-italic.css';
+import '@fontsource/cormorant-garamond/latin-600.css';
+import './style.css';
+
+import { StarAudio } from './audio.js';
+import { StarFx } from './fx.js';
+import {
+  CAMPAIGN_TAG,
+  DEFAULT_NAME,
+  MAX_MESSAGE,
+  MAX_NAME,
+  charLength,
+  normalizeMessage,
+  normalizeName,
+  pickRandomCard,
+  validateDraft,
+} from './lib/star-events.js';
+import { StarScene } from './scene.js';
+import { EXTRA_RELAYS, PRIMARY_RELAYS, StarStore } from './store.js';
+
+const byId = (id) => document.getElementById(id);
+const reduceMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+let reducedMotion = reduceMotionQuery.matches;
+
+const campaign = (() => {
+  const param = new URLSearchParams(window.location.search).get('campaign');
+  const isLocal = ['localhost', '127.0.0.1', '::1'].includes(window.location.hostname);
+  return isLocal && param?.startsWith('domi-reran-star-e2e-') ? param : CAMPAIGN_TAG;
+})();
+
+const elements = {
+  sceneCanvas: byId('scene'),
+  fxCanvas: byId('fx'),
+  hero: byId('hero'),
+  wishCopy: byId('wishCopy'),
+  lightCount: byId('lightCount'),
+  syncNote: byId('syncNote'),
+  syncText: byId('syncText'),
+  dustCount: byId('dustCount'),
+  writeBtn: byId('writeBtn'),
+  drawBtn: byId('drawBtn'),
+  soundToggle: byId('soundToggle'),
+  shareBtn: byId('shareBtn'),
+  composeDialog: byId('composeDialog'),
+  composeForm: byId('composeForm'),
+  nameInput: byId('nameInput'),
+  messageInput: byId('messageInput'),
+  nameError: byId('nameError'),
+  messageError: byId('messageError'),
+  charCount: byId('charCount'),
+  formError: byId('formError'),
+  submitBtn: byId('submitBtn'),
+  submitLabel: document.querySelector('#submitBtn .btn__label'),
+  lightOnlyBtn: byId('lightOnlyBtn'),
+  previewCard: byId('previewCard'),
+  previewMessage: byId('previewMessage'),
+  previewName: byId('previewName'),
+  previewDate: byId('previewDate'),
+  cardDialog: byId('cardDialog'),
+  cardEmpty: byId('cardEmpty'),
+  cardFilled: byId('cardFilled'),
+  cardTotal: byId('cardTotal'),
+  myBadge: byId('myBadge'),
+  viewCard: byId('viewCard'),
+  viewMessage: byId('viewMessage'),
+  viewName: byId('viewName'),
+  viewDate: byId('viewDate'),
+  nextCardBtn: byId('nextCardBtn'),
+  writeFromCardBtn: byId('writeFromCardBtn'),
+  hideCardBtn: byId('hideCardBtn'),
+  emptyWriteBtn: byId('emptyWriteBtn'),
+  toast: byId('toast'),
+};
+
+const PLACEHOLDER_MESSAGE = '写下第一句话，\n它会在这里发光…';
+
+let currentCard = null;
+let lastShownCardId = null;
+let lastCountTarget = 0;
+let displayedCount = 0;
+let countAnimationFrame = 0;
+let toastTimer = 0;
+let submitting = false;
+let messageRevealToken = 0;
+let messageRevealTimer = 0;
+let composeTrigger = null;
+let scene = null;
+let fx = null;
+
+function formatDate(timestamp) {
+  const formatter = new Intl.DateTimeFormat('zh-CN', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+  return formatter.format(new Date(timestamp)).replace(/\//g, '.');
+}
+
+elements.previewDate.textContent = formatDate(Date.now());
+
+// ---------------------------------------------------------------------------
+// Toast: dialogs live in the browser's top layer, so the toast joins whichever
+// modal is currently open (if any) rather than hiding behind its backdrop.
+// ---------------------------------------------------------------------------
+function currentModalDialog() {
+  return [...document.querySelectorAll('dialog[open]')].at(-1) ?? null;
+}
+
+function showToast(message, { duration = 3600 } = {}) {
+  window.clearTimeout(toastTimer);
+  const host = currentModalDialog() ?? document.body;
+  if (elements.toast.parentElement !== host) host.append(elements.toast);
+  elements.toast.textContent = message;
+  elements.toast.classList.remove('is-visible');
+  // Reading offsetWidth restarts the entrance transition on a second toast.
+  void elements.toast.offsetWidth;
+  elements.toast.classList.add('is-visible');
+  toastTimer = window.setTimeout(() => {
+    elements.toast.classList.remove('is-visible');
+  }, duration);
+}
+
+function hideToast() {
+  window.clearTimeout(toastTimer);
+  elements.toast.classList.remove('is-visible');
+}
+
+// ---------------------------------------------------------------------------
+// Scene and effect layers
+// ---------------------------------------------------------------------------
+try {
+  scene = new StarScene(elements.sceneCanvas, {
+    reducedMotion,
+    onFirstFrame: () => document.body.classList.add('is-ready'),
+    onBurst: (x, y) => fx?.burst(x, y, { count: 30, power: 1.05 }),
+  });
+  document.body.classList.add('has-webgl');
+  elements.dustCount.textContent = new Intl.NumberFormat('zh-CN').format(scene.particleCount);
+  fx = new StarFx(elements.fxCanvas, { reducedMotion });
+  fx.start();
+} catch (error) {
+  console.warn('WebGL scene could not start', error);
+  document.body.classList.add('no-webgl', 'is-ready');
+  elements.dustCount.textContent = '—';
+  // The 2D shooting-star layer is optional; the page still works without WebGL.
+  try {
+    fx = new StarFx(elements.fxCanvas, { reducedMotion });
+    fx.start();
+  } catch {
+    fx = null;
+  }
+}
+
+function celebrate() {
+  scene?.celebrate();
+  if (fx) {
+    const starPosition = scene?.getTopStarScreenPosition() ?? {
+      x: window.innerWidth * 0.67,
+      y: window.innerHeight * 0.2,
+    };
+    fx.celebrate(starPosition.x, starPosition.y);
+  }
+}
+
+function updateMobileSafeArea() {
+  if (!scene) return;
+  const compactLandscape = window.innerWidth <= 900
+    && window.innerHeight < 540
+    && window.innerWidth > window.innerHeight;
+  if (compactLandscape) {
+    scene.setMobileSafeArea(null);
+    scene.setCompactLandscapeArea({
+      top: Math.max(66, window.innerHeight * 0.21),
+      bottom: window.innerHeight - 14,
+      xFraction: 0.7,
+    });
+    return;
+  }
+  scene.setCompactLandscapeArea(null);
+  if (window.innerWidth > 900) {
+    scene.setMobileSafeArea(null);
+    return;
+  }
+  const copyRect = document.querySelector('.hero__copy').getBoundingClientRect();
+  const actionsRect = document.querySelector('.actions').getBoundingClientRect();
+  scene.setMobileSafeArea({
+    // Leave room for the star sprite's halo above its projected centre.
+    top: copyRect.bottom + 68,
+    bottom: actionsRect.top - 12,
+  });
+}
+
+updateMobileSafeArea();
+document.fonts?.ready.then(() => updateMobileSafeArea());
+window.addEventListener('resize', () => {
+  window.requestAnimationFrame(updateMobileSafeArea);
+});
+
+// ---------------------------------------------------------------------------
+// Sound
+// ---------------------------------------------------------------------------
+const audio = new StarAudio({
+  onChange: (enabled) => {
+    elements.soundToggle.setAttribute('aria-pressed', String(enabled));
+    elements.soundToggle.setAttribute('aria-label', enabled ? '关闭银河声音' : '打开银河声音');
+    elements.soundToggle.classList.toggle('is-on', enabled);
+    elements.soundToggle.querySelector('.tool__text').textContent = enabled ? '有声' : '声音';
+  },
+});
+
+elements.soundToggle.addEventListener('click', async () => {
+  const enabled = await audio.toggle();
+  if (enabled) showToast('银河有声了。把声音调小一点，慢慢听。');
+});
+
+// ---------------------------------------------------------------------------
+// Shared, serverless card store
+// ---------------------------------------------------------------------------
+const store = new StarStore({
+  campaign,
+  primaryRelays: PRIMARY_RELAYS,
+  extraRelays: EXTRA_RELAYS,
+});
+
+function renderCount(value) {
+  const target = Math.max(0, Number(value) || 0);
+  lastCountTarget = target;
+  cancelAnimationFrame(countAnimationFrame);
+
+  if (reducedMotion || Math.abs(target - displayedCount) > 28) {
+    displayedCount = target;
+    elements.lightCount.textContent = String(target);
+    return;
+  }
+
+  const from = displayedCount;
+  const start = performance.now();
+  const duration = 720;
+  const step = (now) => {
+    const progress = Math.min(1, (now - start) / duration);
+    const eased = 1 - Math.pow(1 - progress, 3);
+    displayedCount = Math.round(from + (target - from) * eased);
+    elements.lightCount.textContent = String(displayedCount);
+    if (progress < 1) countAnimationFrame = requestAnimationFrame(step);
+    else displayedCount = target;
+  };
+  countAnimationFrame = requestAnimationFrame(step);
+}
+
+function syncTextFor(state) {
+  if (state.sync === 'loading' || state.sync === 'idle') return '正在连接星河…';
+  if (state.outboxCount > 0 && state.sync === 'online') {
+    return `有 ${state.outboxCount} 张贺卡正在等待送达…`;
+  }
+  if (state.sync === 'offline') {
+    return state.outboxCount > 0
+      ? '星河暂时没有回应，你的心意已先收好，稍后会自动送出。'
+      : '星河暂时没有回应，仍可点亮并写下贺卡，稍后会自动送出。';
+  }
+  if (state.cards.length === 0) return '星河正在等第一张贺卡。';
+  return `星河里已有 ${state.cards.length} 张贺卡。`;
+}
+
+function renderState(state) {
+  renderCount(state.litCount);
+  elements.wishCopy.setAttribute(
+    'aria-label',
+    `已有 ${state.litCount} 个椰蓉为domi点亮星星，你愿意一起为然然点亮这片星空吗？`,
+  );
+  elements.syncText.textContent = syncTextFor(state);
+  elements.syncNote.dataset.state = state.sync;
+  document.body.classList.toggle('has-lit', state.hasLit);
+  elements.lightCount.setAttribute('aria-label', `${state.litCount} 个`);
+}
+
+function readDraft() {
+  return {
+    name: elements.nameInput.value,
+    message: elements.messageInput.value,
+    accent: elements.composeForm.querySelector('input[name="accent"]:checked')?.value ?? 'amber',
+  };
+}
+
+function cardLengthClass(message) {
+  const length = charLength(normalizeMessage(message));
+  if (length > 132) return 'wish-card--very-long';
+  if (length > 78) return 'wish-card--long';
+  return '';
+}
+
+function refreshPreview() {
+  const draft = readDraft();
+  const count = charLength(elements.messageInput.value);
+  elements.charCount.textContent = String(count);
+  elements.charCount.parentElement.classList.toggle('is-over', count > MAX_MESSAGE);
+
+  elements.previewName.textContent = normalizeName(draft.name) || DEFAULT_NAME;
+  const message = normalizeMessage(draft.message);
+  elements.previewMessage.textContent = message || PLACEHOLDER_MESSAGE;
+  elements.previewMessage.classList.toggle('is-placeholder', message.length === 0);
+  elements.previewCard.className = [
+    'wish-card',
+    `wish-card--${draft.accent}`,
+    cardLengthClass(message),
+    message ? 'has-message' : 'is-empty',
+  ].filter(Boolean).join(' ');
+}
+
+function clearErrors() {
+  elements.nameError.textContent = '';
+  elements.messageError.textContent = '';
+  elements.formError.hidden = true;
+  elements.nameInput.closest('.field').classList.remove('has-error');
+  elements.messageInput.closest('.field').classList.remove('has-error');
+}
+
+function showErrors(errors) {
+  elements.nameError.textContent = errors.name ?? '';
+  elements.messageError.textContent = errors.message ?? '';
+  elements.nameInput.closest('.field').classList.toggle('has-error', Boolean(errors.name));
+  elements.messageInput.closest('.field').classList.toggle('has-error', Boolean(errors.message));
+  elements.formError.hidden = true;
+}
+
+function resetComposeForm() {
+  elements.composeForm.reset();
+  clearErrors();
+  refreshPreview();
+}
+
+function setSubmitting(active, mode = 'card') {
+  submitting = active;
+  elements.submitBtn.disabled = active;
+  elements.lightOnlyBtn.disabled = active;
+  elements.composeForm.classList.toggle('is-submitting', active);
+  elements.submitBtn.classList.toggle('is-loading', active);
+  elements.submitBtn.setAttribute('aria-busy', String(active));
+  if (active) {
+    elements.submitLabel.textContent = mode === 'light' ? '正在点亮星星…' : '正在送进星河…';
+  } else {
+    elements.submitLabel.textContent = '把贺卡送进星河';
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Dialog orchestration
+// ---------------------------------------------------------------------------
+function openDialog(dialog) {
+  for (const other of document.querySelectorAll('dialog[open]')) {
+    if (other !== dialog) other.close();
+  }
+  if (!dialog.open) dialog.showModal();
+  document.documentElement.classList.add('modal-open');
+}
+
+function closeDialog(dialog) {
+  if (dialog.open) dialog.close();
+}
+
+function afterDialogsClosed() {
+  if (!document.querySelector('dialog[open]')) {
+    document.documentElement.classList.remove('modal-open');
+    hideToast();
+  }
+}
+
+for (const dialog of [elements.composeDialog, elements.cardDialog]) {
+  dialog.addEventListener('close', afterDialogsClosed);
+  dialog.addEventListener('click', (event) => {
+    if (event.target === dialog) closeDialog(dialog);
+  });
+  dialog.addEventListener('cancel', () => {
+    messageRevealToken += 1;
+  });
+}
+
+document.querySelectorAll('[data-close]').forEach((button) => {
+  button.addEventListener('click', () => {
+    const dialog = button.closest('dialog');
+    if (dialog === elements.cardDialog) {
+      messageRevealToken += 1;
+      window.clearTimeout(messageRevealTimer);
+    }
+    closeDialog(dialog);
+  });
+});
+
+function openCompose() {
+  clearErrors();
+  refreshPreview();
+  openDialog(elements.composeDialog);
+  audio.chime('open');
+  window.setTimeout(() => {
+    if (elements.composeDialog.open) {
+      elements.messageInput.focus({ preventScroll: true });
+    }
+  }, 80);
+}
+
+function stopMessageReveal() {
+  messageRevealToken += 1;
+  window.clearTimeout(messageRevealTimer);
+}
+
+function revealCardMessage(message) {
+  stopMessageReveal();
+  const token = messageRevealToken;
+  elements.viewMessage.setAttribute('aria-label', message);
+  if (reducedMotion) {
+    elements.viewMessage.textContent = message;
+    return;
+  }
+
+  const characters = Array.from(message);
+  const tickCount = Math.min(56, characters.length);
+  const charactersPerTick = Math.max(1, Math.ceil(characters.length / tickCount));
+  let cursor = 0;
+  elements.viewMessage.textContent = '';
+
+  const tick = () => {
+    if (token !== messageRevealToken) return;
+    cursor = Math.min(characters.length, cursor + charactersPerTick);
+    elements.viewMessage.textContent = characters.slice(0, cursor).join('');
+    if (cursor < characters.length) {
+      messageRevealTimer = window.setTimeout(tick, 18);
+    }
+  };
+  tick();
+}
+
+function setCardDialogFilled(card, { animate = true } = {}) {
+  elements.cardEmpty.hidden = true;
+  elements.cardFilled.hidden = false;
+  currentCard = card;
+  const isOwn = card.pubkey === store.getSnapshot().pubkey;
+  elements.myBadge.hidden = !isOwn;
+  elements.myBadge.textContent = isOwn ? '你写的' : '';
+  elements.cardTotal.textContent = String(store.getSnapshot().cards.length);
+
+  elements.viewCard.className = [
+    'wish-card',
+    `wish-card--${card.accent}`,
+    'wish-card--viewer',
+    cardLengthClass(card.message),
+  ].filter(Boolean).join(' ');
+  elements.viewName.textContent = card.name;
+  elements.viewDate.textContent = formatDate(card.createdAt);
+  elements.viewDate.dateTime = new Date(card.createdAt).toISOString();
+  revealCardMessage(card.message);
+
+  if (animate && !reducedMotion) {
+    elements.viewCard.classList.remove('is-entering');
+    void elements.viewCard.offsetWidth;
+    elements.viewCard.classList.add('is-entering');
+  }
+}
+
+function openRandomCard({ excludeId = currentCard?.id ?? null } = {}) {
+  const snapshot = store.getSnapshot();
+  if (snapshot.cards.length === 0) {
+    openEmptyCard();
+    return;
+  }
+  const card = pickRandomCard(snapshot.cards, excludeId);
+  lastShownCardId = card.id;
+  setCardDialogFilled(card);
+  openDialog(elements.cardDialog);
+  audio.chime('card');
+}
+
+function openEmptyCard() {
+  currentCard = null;
+  elements.cardEmpty.hidden = false;
+  elements.cardFilled.hidden = true;
+  elements.viewMessage.textContent = '';
+  openDialog(elements.cardDialog);
+  audio.chime('open');
+}
+
+function openSpecificCard(card, { toastMessage = '', animate = true } = {}) {
+  lastShownCardId = card.id;
+  setCardDialogFilled(card, { animate });
+  openDialog(elements.cardDialog);
+  if (toastMessage) showToast(toastMessage, { duration: 4500 });
+}
+
+// ---------------------------------------------------------------------------
+// Compose flow
+// ---------------------------------------------------------------------------
+elements.writeBtn.addEventListener('click', () => {
+  composeTrigger = elements.writeBtn;
+  openCompose();
+});
+
+elements.nameInput.addEventListener('input', () => {
+  elements.nameError.textContent = '';
+  elements.formError.hidden = true;
+  elements.nameInput.closest('.field').classList.remove('has-error');
+  refreshPreview();
+});
+
+elements.messageInput.addEventListener('input', () => {
+  elements.messageError.textContent = '';
+  elements.formError.hidden = true;
+  elements.messageInput.closest('.field').classList.remove('has-error');
+  refreshPreview();
+});
+
+elements.composeForm.querySelectorAll('input[name="accent"]').forEach((radio) => {
+  radio.addEventListener('change', refreshPreview);
+});
+
+elements.composeForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (submitting) return;
+
+  const validation = validateDraft(readDraft());
+  showErrors(validation.errors);
+  if (!validation.ok) {
+    if (validation.errors.name) elements.nameInput.focus({ preventScroll: true });
+    else elements.messageInput.focus({ preventScroll: true });
+    return;
+  }
+
+  setSubmitting(true, 'card');
+  try {
+    const result = await store.addCard(validation.value);
+    if (!result.ok) {
+      showErrors(result.errors ?? {});
+      setSubmitting(false);
+      return;
+    }
+    const submittedCard = result.event;
+    resetComposeForm();
+    setSubmitting(false);
+    closeDialog(elements.composeDialog);
+    audio.chime('lit');
+    celebrate();
+    openSpecificCard(submittedCard, {
+      toastMessage: result.shared
+        ? '你的光，已经抵达星河。'
+        : '网络有点远，贺卡已先收好，稍后会自动再送一次。',
+    });
+  } catch (error) {
+    console.error('Could not deliver greeting', error);
+    setSubmitting(false);
+    elements.formError.textContent = '星星眨了眨眼，没能收到这张贺卡。请稍后再试一次。';
+    elements.formError.hidden = false;
+  }
+});
+
+elements.lightOnlyBtn.addEventListener('click', async () => {
+  if (submitting) return;
+  setSubmitting(true, 'light');
+  try {
+    const result = await store.addLight();
+    closeDialog(elements.composeDialog);
+    audio.chime('lit');
+    celebrate();
+    showToast(
+      result.shared
+        ? '你点亮了一颗星，它已经汇入星河。'
+        : '一颗星已先在你这里亮起，稍后会自动送达。',
+      { duration: 4200 },
+    );
+  } catch (error) {
+    console.error('Could not light star', error);
+    setSubmitting(false);
+    elements.formError.textContent = '这一下没点亮，再试一次吧。';
+    elements.formError.hidden = false;
+  } finally {
+    setSubmitting(false);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Random card flow
+// ---------------------------------------------------------------------------
+elements.drawBtn.addEventListener('click', () => {
+  openRandomCard({ excludeId: lastShownCardId });
+});
+
+elements.nextCardBtn.addEventListener('click', () => {
+  openRandomCard({ excludeId: currentCard?.id ?? null });
+});
+
+elements.emptyWriteBtn.addEventListener('click', () => {
+  closeDialog(elements.cardDialog);
+  composeTrigger = elements.emptyWriteBtn;
+  openCompose();
+});
+
+elements.writeFromCardBtn.addEventListener('click', () => {
+  stopMessageReveal();
+  closeDialog(elements.cardDialog);
+  composeTrigger = elements.writeFromCardBtn;
+  openCompose();
+});
+
+elements.hideCardBtn.addEventListener('click', () => {
+  if (!currentCard) return;
+  const hiddenId = currentCard.id;
+  store.hideCard(hiddenId);
+  const remaining = store.getSnapshot().cards;
+  if (remaining.length === 0) {
+    openEmptyCard();
+    showToast('这张贺卡不会再出现在你的星河里。');
+    return;
+  }
+  const next = pickRandomCard(remaining, hiddenId);
+  setCardDialogFilled(next);
+  lastShownCardId = next.id;
+  audio.chime('card');
+  showToast('这张贺卡不会再出现在你的星河里。');
+});
+
+// ---------------------------------------------------------------------------
+// Share and sound-adjacent chores
+// ---------------------------------------------------------------------------
+elements.shareBtn.addEventListener('click', async () => {
+  fx?.burst(
+    elements.shareBtn.getBoundingClientRect().left + 18,
+    elements.shareBtn.getBoundingClientRect().top + 18,
+    { count: 14, power: 0.8 },
+  );
+  const count = lastCountTarget;
+  const sentence = `已有 ${count} 个椰蓉为domi点亮星星，你愿意一起为然然点亮这片星空吗？`;
+  const shareData = {
+    title: '把一整片橙光星河送给然然',
+    text: sentence,
+    url: window.location.href,
+  };
+  if (navigator.share) {
+    try {
+      await navigator.share(shareData);
+      return;
+    } catch (error) {
+      if (error?.name === 'AbortError') return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(`${sentence}\n${window.location.href}`);
+    showToast('分享文案和链接已复制，去把这片星河送给更多人吧。');
+  } catch {
+    window.prompt('复制链接，分享给朋友：', window.location.href);
+  }
+});
+
+store.subscribe(renderState);
+renderState(store.getSnapshot());
+store.load().catch((error) => {
+  console.warn('Could not connect to star relays', error);
+  elements.syncText.textContent = '星河暂时没有回应，仍可点亮并写下贺卡，稍后会自动送出。';
+  elements.syncNote.dataset.state = 'offline';
+});
+
+// People tend to leave a tab open while sharing the link. Refresh quietly when
+// it returns to the foreground, and every so often while it stays visible.
+window.setInterval(() => {
+  if (document.visibilityState === 'visible') store.refresh();
+}, 45000);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') store.refresh();
+});
+
+reduceMotionQuery.addEventListener?.('change', (event) => {
+  reducedMotion = event.matches;
+  scene?.setReducedMotion(reducedMotion);
+  if (fx) fx.reducedMotion = reducedMotion;
+  renderCount(lastCountTarget);
+});
+
+window.addEventListener('pagehide', (event) => {
+  if (event.persisted) return;
+  stopMessageReveal();
+  store.destroy();
+  scene?.destroy();
+  fx?.destroy();
+  audio.destroy();
+});
+
+// Expose a tiny hook for the smoke tests; no data or credentials live here.
+if (['localhost', '127.0.0.1', '::1'].includes(window.location.hostname)) {
+  window.__starTree = {
+    campaign,
+    store,
+    scene,
+    fx,
+    openCompose,
+    openRandomCard,
+    get currentCard() { return currentCard; },
+  };
+}

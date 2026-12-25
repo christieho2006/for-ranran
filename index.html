@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#050302" />
+    <meta name="color-scheme" content="dark" />
+    <meta
+      name="description"
+      content="给然然的一整片橙光星河：点亮一颗星，写一张贺卡，再从银河里随机捞起一封温暖的来信。"
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="橙光星河 · FOR RANRAN" />
+    <meta property="og:title" content="把一整片橙光星河送给然然" />
+    <meta property="og:url" content="https://christieho2006.github.io/for-ranran/" />
+    <meta
+      property="og:description"
+      content="已有椰蓉为 domi 点亮星星。你愿意一起为然然点亮这片星空吗？"
+    />
+    <meta property="og:image" content="https://christieho2006.github.io/for-ranran/og-cover.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="橙色粒子圣诞树与树脚下的橙金螺旋星河" />
+    <meta property="og:locale" content="zh_CN" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://christieho2006.github.io/for-ranran/og-cover.jpg" />
+    <link rel="canonical" href="https://christieho2006.github.io/for-ranran/" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <title>橙光星河 · 给然然的圣诞树</title>
+    <script type="module" src="/src/main.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#hero">跳到星星与贺卡</a>
+    <div class="bg-atmosphere" aria-hidden="true"></div>
+    <canvas id="scene" aria-hidden="true"></canvas>
+    <canvas id="fx" aria-hidden="true"></canvas>
+    <div class="vignette" aria-hidden="true"></div>
+    <div class="bottom-fade" aria-hidden="true"></div>
+
+    <header class="topbar">
+      <a class="brand" href="./" aria-label="DOMI × RANRAN，橙光星河">
+        <span class="brand__mark" aria-hidden="true">✦</span>
+        <span>DOMI <i>×</i> RANRAN</span>
+      </a>
+      <p class="topbar__edition">橙光星河 <span aria-hidden="true">·</span> 2026</p>
+      <div class="topbar__tools">
+        <button
+          id="soundToggle"
+          class="tool"
+          type="button"
+          aria-pressed="false"
+          aria-label="打开银河声音"
+        >
+          <span class="sound-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          <span class="tool__text">声音</span>
+        </button>
+        <button id="shareBtn" class="tool" type="button" aria-label="分享这片星空">
+          <span class="share-icon" aria-hidden="true">↗</span>
+          <span class="tool__text">分享</span>
+        </button>
+      </div>
+    </header>
+
+    <main id="hero" class="hero">
+      <section class="hero__copy" aria-labelledby="heroTitle">
+        <p class="eyebrow">
+          <span class="eyebrow__line" aria-hidden="true"></span>
+          MERRY CHRISTMAS <span aria-hidden="true">·</span> FOR RANRAN
+        </p>
+        <h1 id="heroTitle">
+          <span class="hero__pre">把一整片</span>
+          <span class="hero__accent">橙光星河</span>
+          <span class="hero__post">送给然然</span>
+        </h1>
+        <p class="lede">
+          愿每一粒绕过夜空的星屑，<br />
+          都替我把“圣诞快乐”说给你听。
+        </p>
+
+        <section class="wish" aria-label="点亮星星与写贺卡">
+          <p class="wish__copy" id="wishCopy">
+            已有 <strong class="wish__number" id="lightCount">0</strong> 个椰蓉为domi点亮星星，<br />
+            <span>你愿意一起为然然点亮这片星空吗？</span>
+          </p>
+          <div class="actions">
+            <button id="writeBtn" class="btn btn--primary" type="button">
+              <span class="btn__star" aria-hidden="true">✦</span>
+              <span>为然然点亮一颗星</span>
+            </button>
+            <button id="drawBtn" class="btn btn--ghost" type="button">
+              <span>在银河里捞一张贺卡</span>
+              <span class="btn__arrow" aria-hidden="true">↗</span>
+            </button>
+          </div>
+          <p class="sync-note" id="syncNote" role="status" aria-live="polite" aria-atomic="true">
+            <span class="sync-note__star" aria-hidden="true">✦</span>
+            <span id="syncText">正在连接星河…</span>
+          </p>
+        </section>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span class="footer__dust"><span id="dustCount">90,000+</span> 颗星屑正在为然然发光</span>
+      <span class="footer__hint">
+        拖动星空旋转 <i aria-hidden="true">·</i> 滚轮缩放 <i aria-hidden="true">·</i>
+        点击落下一把星屑
+      </span>
+      <span class="footer__sign">MADE WITH STARS</span>
+    </footer>
+
+    <div class="webgl-fallback" role="note">
+      <span aria-hidden="true">✦</span>
+      <p>这片星空需要 WebGL 才能亮起。<br />贺卡仍可书写，换一个浏览器就能看见整棵橙光圣诞树。</p>
+    </div>
+
+    <dialog id="composeDialog" class="dialog dialog--compose" aria-labelledby="composeTitle">
+      <div class="compose">
+        <form id="composeForm" class="compose__form" novalidate>
+          <div class="modal__top">
+            <p class="eyebrow modal__eyebrow">WRITE A WISH <span aria-hidden="true">·</span> 写一张贺卡</p>
+            <button class="close-btn" type="button" data-close="compose" aria-label="关闭，回到星空">
+              <span aria-hidden="true">×</span>
+            </button>
+          </div>
+
+          <h2 id="composeTitle">把想说的话，<br /><span>交给星星。</span></h2>
+
+          <label class="field" for="nameInput">
+            <span class="field__label">
+              <span>你的名字 <small>选填 · 最多 16 字</small></span>
+            </span>
+            <input
+              id="nameInput"
+              name="name"
+              type="text"
+              inputmode="text"
+              autocomplete="off"
+              maxlength="32"
+              placeholder="匿名的椰蓉"
+              aria-describedby="nameError"
+            />
+            <span class="field__error" id="nameError" aria-live="polite"></span>
+          </label>
+
+          <label class="field" for="messageInput">
+            <span class="field__label">
+              <span>想对然然说</span>
+              <span class="field__count"><span id="charCount">0</span> / 180</span>
+            </span>
+            <textarea
+              id="messageInput"
+              name="message"
+              rows="5"
+              maxlength="360"
+              placeholder="然然，愿你……"
+              aria-describedby="messageError"
+            ></textarea>
+            <span class="field__error" id="messageError" aria-live="polite"></span>
+          </label>
+
+          <fieldset class="accent-picker">
+            <legend class="field__label">选一张信纸</legend>
+            <div class="accent-options">
+              <label class="accent-option">
+                <input type="radio" name="accent" value="amber" checked />
+                <span class="accent-option__box">
+                  <span class="accent-option__swatch accent-option__swatch--amber" aria-hidden="true"></span>
+                  琥珀橙
+                </span>
+              </label>
+              <label class="accent-option">
+                <input type="radio" name="accent" value="peach" />
+                <span class="accent-option__box">
+                  <span class="accent-option__swatch accent-option__swatch--peach" aria-hidden="true"></span>
+                  蜜桃粉
+                </span>
+              </label>
+              <label class="accent-option">
+                <input type="radio" name="accent" value="cream" />
+                <span class="accent-option__box">
+                  <span class="accent-option__swatch accent-option__swatch--cream" aria-hidden="true"></span>
+                  月光白
+                </span>
+              </label>
+            </div>
+          </fieldset>
+
+          <p class="privacy-note">
+            <span aria-hidden="true">✦</span>
+            贺卡会公开出现在星河里，请别写下隐私信息。
+          </p>
+          <p class="form-error" id="formError" role="alert" hidden></p>
+
+          <div class="compose__actions">
+            <button id="submitBtn" class="btn btn--primary btn--wide" type="submit">
+              <span class="btn__label">把贺卡送进星河</span>
+              <span class="btn__arrow" aria-hidden="true">↗</span>
+            </button>
+            <button id="lightOnlyBtn" class="text-btn" type="button">不写啦，只点亮一颗星</button>
+          </div>
+        </form>
+
+        <aside class="preview-wrap" aria-label="贺卡实时预览">
+          <p class="preview-label">LIVE PREVIEW <span aria-hidden="true">·</span> 你的贺卡</p>
+          <article id="previewCard" class="wish-card wish-card--amber">
+            <p class="wish-card__to">TO <span aria-hidden="true">·</span> 然然</p>
+            <p class="wish-card__message is-placeholder" id="previewMessage">
+              写下第一句话，<br />它会在这里发光…
+            </p>
+            <footer class="wish-card__footer">
+              <span class="wish-card__name" id="previewName">匿名的椰蓉</span>
+              <time id="previewDate">2026.12.25</time>
+            </footer>
+            <span class="wish-card__seal" aria-hidden="true">✦</span>
+          </article>
+          <p class="preview-foot">一封不赶时间的信，会一直留在这片星河里。</p>
+        </aside>
+      </div>
+    </dialog>
+
+    <dialog id="cardDialog" class="dialog dialog--card" aria-labelledby="cardDialogHeading">
+      <div class="card-view">
+        <div class="modal__top">
+          <p class="eyebrow modal__eyebrow">
+            FROM THE GALAXY <span aria-hidden="true">·</span> 银河来信
+          </p>
+          <button class="close-btn" type="button" data-close="card" aria-label="把星光收好，回到星空">
+            <span aria-hidden="true">×</span>
+          </button>
+        </div>
+        <h2 class="sr-only" id="cardDialogHeading">从银河里捞到的贺卡</h2>
+
+        <div id="cardEmpty" class="card-empty" hidden>
+          <div class="card-empty__orbit" aria-hidden="true">
+            <span>✦</span>
+          </div>
+          <h3>银河还在等第一张贺卡。</h3>
+          <p>
+            第一颗星，总是最特别的。写下想对然然说的话，<br class="desktop-only" />
+            让这片橙色星河替你记住。
+          </p>
+          <div class="card-view__actions">
+            <button id="emptyWriteBtn" class="btn btn--primary" type="button">
+              <span class="btn__star" aria-hidden="true">✦</span>
+              写下第一张贺卡
+            </button>
+            <button class="btn btn--ghost" type="button" data-close="card">先看看星星</button>
+          </div>
+        </div>
+
+        <div id="cardFilled" hidden>
+          <p class="card-meta">
+            <span>从 <strong id="cardTotal">0</strong> 张星河来信中随机捞到</span>
+            <span id="myBadge" class="card-meta__mine" hidden>你写的</span>
+          </p>
+
+          <article id="viewCard" class="wish-card wish-card--amber wish-card--viewer">
+            <p class="wish-card__to">TO <span aria-hidden="true">·</span> 然然</p>
+            <p class="wish-card__message" id="viewMessage"></p>
+            <footer class="wish-card__footer">
+              <span class="wish-card__name" id="viewName"></span>
+              <time id="viewDate"></time>
+            </footer>
+            <span class="wish-card__seal" aria-hidden="true">✦</span>
+          </article>
+
+          <div class="card-view__actions">
+            <button id="nextCardBtn" class="btn btn--primary" type="button">
+              再捞一张 <span class="btn__reel" aria-hidden="true">↻</span>
+            </button>
+            <button id="writeFromCardBtn" class="btn btn--ghost" type="button">我也写一张</button>
+          </div>
+          <div class="card-view__small">
+            <button id="hideCardBtn" class="text-btn" type="button">不再看这张</button>
+            <button class="text-btn" type="button" data-close="card">把星光收好</button>
+          </div>
+        </div>
+      </div>
+    </dialog>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <noscript>
+      <div class="noscript-card">
+        <strong>这片星河需要 JavaScript 才能旋转。</strong>
+        <span>请开启 JavaScript 后刷新页面，再来写一张贺卡吧。</span>
+      </div>
+    </noscript>
+  </body>
+</html>
