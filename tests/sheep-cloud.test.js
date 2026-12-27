@@ -36,7 +36,7 @@ test('sheep cloud is finite, coloured, and sits in the tree stage bounds', () =>
       assert.ok(Number.isFinite(value) && value >= 0 && value <= 1);
     }
   }
-  assert.ok(cloud.bounds.min[0] < -2.8);
+  assert.ok(cloud.bounds.min[0] < -2.5);
   assert.ok(cloud.bounds.max[0] > 2.8);
   assert.ok(cloud.bounds.min[1] < -3);
   assert.ok(cloud.bounds.max[1] > 3.2);
@@ -94,6 +94,41 @@ test('sheep silhouette puts the head, horn and legs around the cloud body', () =
     meanY(SHEEP_GROUPS.LEGS) < meanY(SHEEP_GROUPS.BODY) - 0.5,
     'legs should sit below the body',
   );
+});
+
+test('the white head is a rounded cone narrower than the wool body and horn', () => {
+  const cloud = buildSheepCloud();
+  const span = (group, axis) => {
+    let min = Infinity;
+    let max = -Infinity;
+    for (let index = 0; index < cloud.count; index += 1) {
+      if (cloud.groups[index] !== group) continue;
+      const value = cloud.positions[index * 3 + axis];
+      min = Math.min(min, value);
+      max = Math.max(max, value);
+    }
+    return max - min;
+  };
+  const headX = span(SHEEP_GROUPS.HEAD, 0);
+  const headZ = span(SHEEP_GROUPS.HEAD, 2);
+  assert.ok(headX < span(SHEEP_GROUPS.BODY, 0) * 0.6, 'side head is narrower than body');
+  assert.ok(headX < span(SHEEP_GROUPS.HORN, 0) * 0.6, 'side head is narrower than horn');
+  assert.ok(headZ < span(SHEEP_GROUPS.BODY, 2) * 0.85, 'front head is narrower than body');
+  assert.ok(headZ < span(SHEEP_GROUPS.HORN, 2) * 0.75, 'front head is narrower than horn');
+  const bandZ = (low, high) => {
+    let min = Infinity;
+    let max = -Infinity;
+    for (let index = 0; index < cloud.count; index += 1) {
+      if (cloud.groups[index] !== SHEEP_GROUPS.HEAD) continue;
+      const y = cloud.positions[index * 3 + 1];
+      if (y < low || y > high) continue;
+      const z = cloud.positions[index * 3 + 2];
+      min = Math.min(min, z);
+      max = Math.max(max, z);
+    }
+    return max - min;
+  };
+  assert.ok(bandZ(2.15, 3) < bandZ(0.3, 1.3) * 0.8, 'crown tapers toward a rounded cone');
 });
 
 test('sheep cloud is deterministic so the morph repeats exactly', () => {

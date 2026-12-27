@@ -261,8 +261,40 @@ def main() -> None:
     srgb = np.clip(np.round(colors * 255), 0, 255).astype(np.uint8)
 
     positions = np.stack([x, y, z], axis=1).astype(np.float32)
-    q = np.round(positions * POSITION_QUANT).astype("<i2")
     groups = group[py, px].astype(np.uint8)
+
+    # The white head should read as a soft, rounded cone that is clearly
+    # narrower than the wool body and the horn curls.  Compress only the head
+    # (and its eye points) in depth, tapering from a wider neck to a narrower
+    # crown.  x/y and the wool/horn stay untouched, so the side silhouette
+    # remains the perfectly matched reference view.
+    head_shape = (groups == 1) | (groups == 3)
+    head_top = float(y[head_shape].max())
+    head_neck = 0.15
+    head_t = np.clip((y[head_shape] - head_neck) / (head_top - head_neck), 0.0, 1.0)
+    head_width = 0.42 + 0.26 * np.power(1.0 - head_t, 1.2)
+    # A gentle horizontal settle also narrows the side view without
+    # flattening the snout or cheeks.
+    head_center_x = float((x[head_shape].min() + x[head_shape].max()) / 2.0)
+    x[head_shape] = head_center_x + (x[head_shape] - head_center_x) * (
+        0.80 + 0.06 * (1.0 - head_t)
+    )
+    z[head_shape] *= head_width
+
+    # Re-project the front/back colours onto the narrowed head; otherwise the
+    # old horn-edge colours would show inside the new cone.
+    head_front_x = np.clip(
+        np.rint(cf + z[head_shape] / front_px_world).astype(int), 0, fw_px - 1
+    )
+    head_back_x = np.clip(
+        np.rint(cb - z[head_shape] / back_px_world).astype(int), 0, bw_px - 1
+    )
+    front_srgb[head_shape] = front_rgb[row_front[head_shape], head_front_x]
+    back_srgb[head_shape] = back_rgb[row_back[head_shape], head_back_x]
+
+    positions[:, 0] = x
+    positions[:, 2] = z
+    q = np.round(positions * POSITION_QUANT).astype("<i2")
     anchors = select_blessing_anchors(positions, groups)
     anchor_text = ",\n".join(
         "  " + ", ".join(f"{value:.4f}" for value in anchor) for anchor in anchors
