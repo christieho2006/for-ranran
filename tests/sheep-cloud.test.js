@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import {
   SHEEP_COUNT,
   SHEEP_GROUPS,
-  SHEEP_RANGES,
   buildSheepCloud,
 } from '../src/lib/sheep-cloud.js';
 
@@ -17,12 +16,11 @@ test('sheep cloud has one target for every point in the site tree', () => {
   assert.equal(cloud.groups.length, cloud.count);
 });
 
-test('sheep cloud uses the nine morph groups at the expected counts', () => {
+test('sheep cloud keeps the reference silhouette and semantic morph groups', () => {
   const cloud = buildSheepCloud();
   const counts = new Array(9).fill(0);
   for (const group of cloud.groups) counts[group] += 1;
-  assert.deepEqual(counts, [22410, 6500, 5000, 300, 300, 350, 900, 2590, 1740]);
-  assert.equal(SHEEP_RANGES.horn[1], SHEEP_COUNT);
+  assert.deepEqual(counts, [8645, 8403, 6783, 98, 0, 0, 1064, 14305, 792]);
   assert.equal(SHEEP_GROUPS.BODY, 0);
   assert.equal(SHEEP_GROUPS.HORN, 7);
   assert.equal(SHEEP_GROUPS.AURA, 8);
@@ -35,30 +33,34 @@ test('sheep cloud is finite, coloured, and sits in the tree stage bounds', () =>
   assert.ok(cloud.bounds.min[0] < -2.8);
   assert.ok(cloud.bounds.max[0] > 2.8);
   assert.ok(cloud.bounds.min[1] < -3);
-  assert.ok(cloud.bounds.max[1] > 2.8);
-  assert.ok(cloud.bounds.min[2] < -2);
-  assert.ok(cloud.bounds.max[2] > 2);
+  assert.ok(cloud.bounds.max[1] > 3.2);
+  assert.ok(cloud.bounds.min[2] < -0.8);
+  assert.ok(cloud.bounds.max[2] > 0.8);
 });
 
-test('sheep silhouette puts the head and horn high above the wool body', () => {
+test('sheep silhouette puts the head, horn and legs around the cloud body', () => {
   const cloud = buildSheepCloud();
-  const meanY = (start, end) => {
+  const meanY = (group) => {
     let total = 0;
-    for (let index = start; index < end; index += 1) {
-      total += cloud.positions[index * 3 + 1];
+    let count = 0;
+    for (let index = 0; index < cloud.count; index += 1) {
+      if (cloud.groups[index] === group) {
+        total += cloud.positions[index * 3 + 1];
+        count += 1;
+      }
     }
-    return total / (end - start);
+    return total / count;
   };
   assert.ok(
-    meanY(...SHEEP_RANGES.head) > meanY(...SHEEP_RANGES.body) + 1,
+    meanY(SHEEP_GROUPS.HEAD) > meanY(SHEEP_GROUPS.BODY) + 1,
     'head should sit above the body',
   );
   assert.ok(
-    meanY(...SHEEP_RANGES.horn) > meanY(...SHEEP_RANGES.body) + 0.7,
-    'horns should crown the head',
+    meanY(SHEEP_GROUPS.HORN) > meanY(SHEEP_GROUPS.BODY) + 1,
+    'the big spiral horn should crown the wool',
   );
   assert.ok(
-    meanY(...SHEEP_RANGES.legs) < meanY(...SHEEP_RANGES.body) - 0.5,
+    meanY(SHEEP_GROUPS.LEGS) < meanY(SHEEP_GROUPS.BODY) - 0.5,
     'legs should sit below the body',
   );
 });

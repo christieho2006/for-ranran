@@ -1527,20 +1527,13 @@ export class StarScene {
     if (sheepCloud.count !== this.treeBatch.count) {
       throw new Error(`Sheep cloud mismatch: ${sheepCloud.count} vs ${this.treeBatch.count}`);
     }
-    // The ram is made of 40k additive points (far denser than the tree cone),
-    // so its colour data is kept softer. Otherwise the wool whites out and
-    // the six-colour palette loses the horn and embroidered petals.
+    // The cloud was sampled from the painted reference: its soft luminance
+    // already carries the fleece shading, horn bands and embroidered colours.
+    // Additive points need one gentle gain so those colours keep their depth
+    // instead of washing out into white. We keep it below the old procedural
+    // sheep's strength so the painted fleece shading survives.
     for (let index = 0; index < sheepCloud.colors.length; index += 1) {
-      sheepCloud.colors[index] *= 0.55;
-    }
-    // Keep the accents loud against the fleece: bronze-red horns, coral eyes,
-    // golden bell and the embroidered petals get a little extra light.
-    const sheepTint = [0.78, 0.82, 0.80, 1.55, 1.55, 1.55, 1.55, 1.70, 0.95];
-    for (let index = 0; index < sheepCloud.count; index += 1) {
-      const tint = sheepTint[Math.round(sheepCloud.groups[index])] ?? 1;
-      for (let channel = 0; channel < 3; channel += 1) {
-        sheepCloud.colors[index * 3 + channel] *= tint;
-      }
+      sheepCloud.colors[index] *= 1.25;
     }
     this.treePoints.geometry.setAttribute(
       'aSheep',

@@ -36,7 +36,7 @@
 - **双光团螺旋入场**：两团暖光从树脚两侧出发，反向绕着圣诞树飞升 4.25 圈；它们沿途抛下的粒子在原位落定、逐渐长成整棵树，最后两团光在树梢汇成一枚亮星。入场约 6 秒，可点右上角「跳过入场」、轻点星空跳过；`prefers-reduced-motion` 时会直接显示完整圣诞树。
 - **树上的贺卡小挂件**：每张共享贺卡都会变成树上的一个小挂件：星芒、铃铛、雪花、糖果或蝴蝶结。写卡时可以自己挑一个；位置只由贺卡 id 决定，不随刷新改变。桌面端悬停时轻轻放大，点击小星直接读那封信；手机端点按也能打开。没有挂件字段的旧贺卡会默认显示成星芒。
 - **domi的礼物**：点「domi的礼物」，密集的流星雨从右向左划过，夜空同时落下满屏星屑，随后文字慢慢浮现：「To my椰蓉：收下这片星空，名为永恒礼物。我珍爱你们，和星光一样真切。」
-- **小羊形态（圣诞树 ⇄ 羊）**：点「小羊形态」，树顶星先闪两下，光从树脚扫到顶部；星爆后树冠粒子化成暖白雪片落下，被底部的圆形涡流卷成七团羊毛球，再拼出一只羊：朱砂红与柿橙的螺旋羊角、松石绿与鎏金的环带、琥珀眼眸、珊瑚色耳朵、金色铃铛和羊毛上的彩绘花瓣。最后羊头抬起并轻轻呼吸。再点「回到圣诞树」，羊毛会先抖一下，沿螺旋气流找回树冠、补上树身、让装饰归位，再从下往上点亮；全程约 4 秒。`prefers-reduced-motion` 下直接切换形态。
+- **小羊形态（圣诞树 ⇄ 羊）**：点「小羊形态」，树顶星先闪两下，光从树脚扫到顶部；星爆后树冠粒子化成暖白雪片落下，被底部的圆形涡流卷成几团羊毛球，再拼出一只参考图里的侧视小羊。身体不是光滑圆球，而是从参考图剪影取样的**云朵状羊毛**：用剪影的距离场生成前后深度，中心厚、边缘薄，亮处的绒面比轮廓更密，所以转动时能看到体积。巨大的红橙螺旋羊角、松石绿与鎏金环带、左上方抬起的口鼻和琥珀眼、身上的彩绘花瓣与绣球尾巴都从原图取样。最后羊头轻轻抬起并呼吸。再点「回到圣诞树」，羊毛会先抖一下，沿螺旋气流找回树冠、补上树身、让装饰归位，再从下往上点亮；全程约 4 秒。`prefers-reduced-motion` 下直接切换形态。
 - **星尘涂鸦**：点「星尘涂鸦」进入画星模式，按住夜空画线，会留下会呼吸、慢慢飘散的星屑笔迹；再点「结束涂鸦」回到旋转视角。开启后拖动不会误旋转星空。
 - **把祝福放成粒子烟花**：贺卡弹窗里的「让祝福绽放」会把祝福语做成两行发光粒子，先收成一个光点、再炸成文字，停留片刻后散开；最多取前 18 个字，手机竖屏也有单独排版。
 - **流星送信**：点「在银河里捞一张贺卡」时，先有一颗流星划过夜空落到树梢，再把随机贺卡送到眼前；弹窗里的「再捞一张」会旋转翻面，并避免立刻重复。
@@ -112,7 +112,7 @@ npm run preview
 - 颜色、粒子数量、树形、入场轨迹与摄像机安全区：`src/scene.js` 顶部的调色板、`INTRO_DURATION` / `INTRO_TURNS` 与 `clusterAt` / `emissionForTreePoint` / `#fitMobileCamera`。
 - 贺卡挂件、流萤、银河涟漪、树的位置与手势/缩放阈值：`src/scene.js` 里的 `setCardLanterns`、`createOrnamentTextures`、`setDoodleMode`、`#bindEvents` 与 `resize`。
 - 祝福粒子烟花、流星送信、心形星雨、domi的礼物星屑雨与涂鸦：`src/fx.js` 里的 `textFirework`、`deliverStar`、`heartBurst`、`meteorShower`、`giftRain`、`doodleSegment`。
-- 小羊形态：`src/lib/sheep-cloud.js` 是按参考图三视图和六色调色板生成的 40,090 点目标云；`src/scene.js` 的 `sheepMorph` 顶点着色器负责蓄力、星爆落雪、羊毛球、羊形定格、抖毛与螺旋回树，`setSheepForm()` 控制 4 秒切换。按钮在 `index.html` 的 `#sheepBtn`。
+- 小羊形态：`src/lib/sheep-cloud.js` 是从 `docs/reference-sheep.jpg` 侧视剪影取样的 40,090 点云（`tools/build_sheep_cloud.py` 可重新生成）；剪影距离场同时决定点的前后深度与羊毛球体积。`src/scene.js` 的 `sheepMorph` 顶点着色器负责蓄力、星爆落雪、羊毛球、羊形定格、抖毛与螺旋回树，`setSheepForm()` 控制 4 秒切换。按钮在 `index.html` 的 `#sheepBtn`。
 - 挂件选项在 `src/lib/star-events.js` 的 `ORNAMENTS`；时间光线在 `src/lib/time-mood.js`；音乐盒曲目在 `src/audio.js`；礼物文案在 `index.html` 的 `giftDialog`。
 - 星愿卡版式与二维码：`src/lib/wish-poster.js`。
 - 每张信纸的配色：`src/style.css` 里的 `.wish-card--amber` / `--peach` / `--cream`。
@@ -126,7 +126,8 @@ npm run preview
 - `src/lib/star-events.js`：纯函数校验、事件解析、随机抽取
 - `src/lib/time-mood.js`：按本地时间切换天空光线
 - `src/lib/wish-poster.js`：两款红色背景星愿卡 Canvas 与二维码
-- `src/lib/sheep-cloud.js`：小羊三视图粒子点云（羊毛身体、头部、四肢、琥珀眼、铃铛、彩绘花瓣、羊角、尾巴）
+- `src/lib/sheep-cloud.js`：参考图采样的云朵羊毛点云（羊毛身体、头部、四肢、琥珀眼、彩绘花瓣、羊角、绣球尾巴）
+- `tools/build_sheep_cloud.py` / `docs/reference-sheep.jpg`：从参考图用 GrabCut 求剪影和语义分组，并生成带深度的小羊点云
 - `src/fx.js`：星屑、随机流星、祝福文字烟花、流星送信、心形星雨、domi的礼物流星雨与星屑雨、星尘涂鸦；`src/audio.js`：可选的 Web Audio 环境声与三首音乐盒曲目
 - `src/main.js` / `src/style.css`：界面、弹窗、无障碍与响应式
 - `tests/`：Node 原生测试，覆盖校验、挂件、解析、随机抽取、时间光线、去重、离线重试与小羊点云拓扑
