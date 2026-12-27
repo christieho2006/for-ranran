@@ -1910,10 +1910,10 @@ export class StarScene {
       fog: false,
     });
     this.miniSheep = new THREE.Points(this.miniSheepGeometry, this.miniSheepMaterial);
-    this.miniSheep.position.set(3.28, -1.2, 0.62);
+    this.miniSheep.position.set(-3.15, -1.2, -3.15);
     this.miniSheepBaseScale = 0.25;
-    this.miniSheepBaseX = 3.28;
-    this.miniSheepMobileX = 2.78;
+    this.miniSheepBaseRadius = 3.15;
+    this.miniSheepMobileRadius = 2.95;
     this.miniSheepMobileScale = 0.16;
     this.miniSheep.scale.setScalar(this.miniSheepBaseScale);
     this.miniSheep.visible = false;
@@ -2440,20 +2440,18 @@ export class StarScene {
     const miniAppear = this.blessingCount >= 200
       ? smoothstep(0.84, 0.99, sheepPresence)
       : 0;
-    this.miniSheep.visible = miniAppear > 0.01;
+    const narrow = this.layoutCache.mobile || this.layoutCache.compact;
+    const radius = narrow ? this.miniSheepMobileRadius : this.miniSheepBaseRadius;
+    this.miniSheep.position.x = -radius;
+    this.miniSheep.position.z = -radius;
+    const angle = this.uniforms.uSheepView.value;
+    // The mini is fixed at the main sheep's front-left in 3D.  The camera
+    // sees it from the front + right side; from the opposite side and back the
+    // main body hides it.  We emulate that since the additive main cloud does
+    // not write a depth buffer: front-of-centre (rotated z > 0) is visible.
+    const depth = radius * (Math.sin(angle) - Math.cos(angle));
+    this.miniSheep.visible = miniAppear > 0.01 && depth > 0.02;
     if (this.miniSheep.visible) {
-      const narrow = this.layoutCache.mobile || this.layoutCache.compact;
-      const besideX = narrow ? this.miniSheepMobileX : this.miniSheepBaseX;
-      const besideZ = 0.62;
-      const angle = this.uniforms.uSheepView.value;
-      const cos = Math.cos(angle);
-      const sin = Math.sin(angle);
-      // Cancel the world rotation for its *position* only: the mini stays
-      // beside the main sheep at every angle while inheriting the same
-      // world rotation for its shape. Looking at the main from the front now
-      // also shows the mini from the front, still to its right.
-      this.miniSheep.position.x = cos * besideX - sin * besideZ;
-      this.miniSheep.position.z = sin * besideX + cos * besideZ;
       this.miniSheep.position.y = this.miniSheepBaseY + Math.sin(this.elapsed * 1.4) * 0.045;
       const miniScale = narrow ? this.miniSheepMobileScale : this.miniSheepBaseScale;
       this.miniSheep.scale.setScalar(miniScale * (0.84 + 0.16 * miniAppear));
