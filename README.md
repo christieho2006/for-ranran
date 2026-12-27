@@ -28,7 +28,7 @@
 | :---: | :---: |
 | <img src="docs/preview-gift.jpg" alt="点击 domi的礼物后，流星雨和星屑雨中出现给椰蓉的祝福" /> | <img src="docs/preview-night.jpg" alt="随本地时间变成深夜蓝调的银河与橙色圣诞树" /> |
 
-![小羊形态：圣诞树粒子化作雪花与羊毛，再拼成一只带红金羊角的小羊](docs/preview-sheep-morph.jpg)
+![小羊形态：三视图圆润的小羊，羊毛上开满金色祝福花与贺卡挂饰](docs/preview-sheep-morph.jpg)
 
 ## 有什么
 
