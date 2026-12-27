@@ -34,8 +34,21 @@ test('sheep cloud is finite, coloured, and sits in the tree stage bounds', () =>
   assert.ok(cloud.bounds.max[0] > 2.8);
   assert.ok(cloud.bounds.min[1] < -3);
   assert.ok(cloud.bounds.max[1] > 3.2);
-  assert.ok(cloud.bounds.min[2] < -0.8);
-  assert.ok(cloud.bounds.max[2] > 0.8);
+  // Front/back view widths give the cloud real barrel depth, not a flat card.
+  assert.ok(cloud.bounds.min[2] < -1.8);
+  assert.ok(cloud.bounds.max[2] > 1.8);
+});
+
+test('blessing anchors are evenly available on the camera-facing wool body', () => {
+  const cloud = buildSheepCloud();
+  assert.equal(cloud.anchors.length, 480 * 3);
+  for (let index = 0; index < cloud.anchors.length; index += 3) {
+    assert.ok(Number.isFinite(cloud.anchors[index]));
+    assert.ok(Number.isFinite(cloud.anchors[index + 1]));
+    assert.ok(Number.isFinite(cloud.anchors[index + 2]));
+    assert.ok(cloud.anchors[index + 1] < 0.55, 'anchor is on wool, not the face/horn');
+    assert.ok(cloud.anchors[index + 2] > 0.1, 'anchor faces the viewer');
+  }
 });
 
 test('sheep silhouette puts the head, horn and legs around the cloud body', () => {

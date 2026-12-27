@@ -2,10 +2,10 @@
 """Build the site's cloud-ram point cloud from the supplied reference sheet.
 
 The reference side view is separated from the red backdrop with OpenCV
-GrabCut.  We then use an eroded/distance field to give the silhouette real
-depth: wool is thickest at its middle and thin at every scalloped edge, so the
-body reads as a cloud volume instead of a flat sticker.  Point density follows
-local brightness and depth lightly, which keeps the soft fleece highlights
+GrabCut.  The small front and back views give the z width at every height, so
+the same cloud reads as a round sheep from all three reference angles instead
+of a flat side-view sticker.  Point density also follows local brightness and
+the side silhouette's distance field, which keeps the soft fleece highlights
 denser than the inked details.
 
 Run from the repository root (needs opencv-python + numpy + Pillow):
@@ -33,8 +33,11 @@ SHEEP_COUNT = 40090
 # the site's 7.8-unit-tall tree so the camera framing does not change.
 TARGET_WIDTH = 5.7
 TARGET_Y_CENTER = 0.175
-DEPTH = 0.95
 POSITION_QUANT = 4096
+# Keep the front/back depth round without washing out the already-perfect side
+# view: 68% of the full trimmed silhouette width is still a full cloud.
+DEPTH_SCALE = 0.68
+BLESSING_ANCHOR_COUNT = 480
 SEED = 20261228
 
 
@@ -62,6 +65,44 @@ def build_mask(rgb: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         largest = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
         foreground = np.where(labels == largest, 255, 0).astype(np.uint8)
     return crop, foreground
+
+
+def other_view_mask(rgb: np.ndarray, box: tuple[int, int, int, int]) -> np.ndarray:
+    """GrabCut the front or back mini view from its sheet cell."""
+    x0, y0, x1, y1 = box
+    crop = rgb[y0:y1, x0:x1].copy()
+    h, w = crop.shape[:2]
+    mask = np.zeros((h, w), np.uint8)
+    bgd = np.zeros((1, 65), np.float64)
+    fgd = np.zeros((1, 65), np.float64)
+    cv2.grabCut(
+        cv2.cvtColor(crop, cv2.COLOR_RGB2BGR),
+        mask,
+        (12, 15, w - 20, h - 22),
+        bgd,
+        fgd,
+        7,
+        cv2.GC_INIT_WITH_RECT,
+    )
+    foreground = np.where((mask == 1) | (mask == 3), 255, 0).astype(np.uint8)
+    foreground = cv2.morphologyEx(foreground, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(foreground)
+    if count > 1:
+        largest = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+        foreground = np.where(labels == largest, 255, 0).astype(np.uint8)
+    ys, xs = np.where(foreground > 0)
+    return foreground[ys.min(): ys.max() + 1, xs.min(): xs.max() + 1] > 128
+
+
+def half_widths(mask: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """World-space half width of every row, top to bottom."""
+    rows = mask.shape[0]
+    result = np.zeros(rows, np.float32)
+    for row in range(rows):
+        xs = np.flatnonzero(mask[row])
+        if xs.size:
+            result[row] = (xs.max() - xs.min() + 1) / 2.0
+    return result
 
 
 def group_map(mask: np.ndarray, rgb: np.ndarray) -> np.ndarray:
@@ -101,6 +142,27 @@ def group_map(mask: np.ndarray, rgb: np.ndarray) -> np.ndarray:
     return group
 
 
+def select_blessing_anchors(positions: np.ndarray, groups: np.ndarray) -> np.ndarray:
+    """Evenly spread, stable flower anchors on the visible wool body.
+
+    Farthest-point sampling starts at the chest and grows outward; the first N
+    anchors therefore give a pleasing inner-to-outer bloom as more people
+    light the sky.  Only BODY points on the camera-facing half are used so
+    blossoms sit on open fleece rather than eyes, horn or branches.
+    """
+    candidates = np.flatnonzero((groups == 0) & (positions[:, 2] > 0.15) & (positions[:, 1] < 0.55))
+    xy = positions[candidates, :2]
+    start = int(np.argmin(np.sum((xy - np.array([0.0, -0.55])) ** 2, axis=1)))
+    chosen = [start]
+    distance = np.sum((xy - xy[start]) ** 2, axis=1)
+    for _ in range(1, BLESSING_ANCHOR_COUNT):
+        nxt = int(np.argmax(distance))
+        chosen.append(nxt)
+        distance = np.minimum(distance, np.sum((xy - xy[nxt]) ** 2, axis=1))
+    return positions[candidates[chosen]].astype(np.float32)
+
+
+
 def main() -> None:
     rgb_full = np.asarray(Image.open(REFERENCE).convert("RGB"))
     crop, mask8 = build_mask(rgb_full)
@@ -138,11 +200,25 @@ def main() -> None:
     x = (px - w / 2) * world_scale
     y = (h / 2 - py) * world_scale + TARGET_Y_CENTER
 
-    # ... then inflation depth from the distance to the silhouette edge.
-    # This is the cloud volume: puffed at the torso, thin where wool scallops
-    # meet the night, with the points scattered through the full thickness.
-    edge_depth = np.power(np.clip(dist_norm[py, px], 0, 1), 0.55)
-    z = (rng.random(SHEEP_COUNT) * 2 - 1) * DEPTH * edge_depth
+    # ... then real left/right depth from the front and back views on the
+    # sheet. At every height we take the front silhouette's half width for
+    # points on the camera side and the back silhouette's half width for
+    # points behind the centre. Rotating the cloud now shows the round body
+    # from the three-view references instead of a flat side-view cut-out.
+    front_mask = other_view_mask(rgb_full, (50, 850, 395, 1280))
+    back_mask = other_view_mask(rgb_full, (790, 850, 1140, 1280))
+    # Both mini views are drawn at a smaller scale than the main side view.
+    # Convert their half-width rows into the same world units as x/y: a row
+    # index from the side silhouette maps proportionally onto front/back rows.
+    fw = half_widths(front_mask) * (h / front_mask.shape[0]) * (TARGET_WIDTH / w)
+    bw = half_widths(back_mask) * (h / back_mask.shape[0]) * (TARGET_WIDTH / w)
+    row = np.clip(
+        np.rint((py - ys.min()) / (m.shape[0] - 1) * (front_mask.shape[0] - 1)).astype(int),
+        0, front_mask.shape[0] - 1,
+    )
+    z = DEPTH_SCALE * rng.random(SHEEP_COUNT) * np.where(
+        rng.random(SHEEP_COUNT) < 0.5, fw[row], -bw[row]
+    )
     # small organic puff jitter, enough to break a printed-photo regularity
     x += rng.normal(0, 0.012, SHEEP_COUNT)
     y += rng.normal(0, 0.012, SHEEP_COUNT)
@@ -154,6 +230,10 @@ def main() -> None:
     positions = np.stack([x, y, z], axis=1).astype(np.float32)
     q = np.round(positions * POSITION_QUANT).astype("<i2")
     groups = group[py, px].astype(np.uint8)
+    anchors = select_blessing_anchors(positions, groups)
+    anchor_text = ",\n".join(
+        "  " + ", ".join(f"{value:.4f}" for value in anchor) for anchor in anchors
+    )
 
     def b64(arr: np.ndarray) -> str:
         return base64.b64encode(np.ascontiguousarray(arr).tobytes()).decode("ascii")
@@ -167,12 +247,15 @@ def main() -> None:
 
     module = f'''// Generated by tools/build_sheep_cloud.py from docs/reference-sheep.jpg.
 // Do not edit by hand. The cloud is a 40,090-point side-view sheep with depth
-// from a silhouette distance field: thick soft wool, scalloped edges, cream
-// shading, red/orange curl horn, teal bands, amber eye, petals and pom tail.
+// from the three-view sheet: the side view gives the silhouette and colours,
+// while the front/back half-width profiles give each row real z depth.
 export const SHEEP_COUNT = {SHEEP_COUNT};
 export const SHEEP_GROUPS = Object.freeze({{
   BODY: 0, HEAD: 1, LEGS: 2, EYE_L: 3, EYE_R: 4, BELL: 5, PETALS: 6, HORN: 7, AURA: 8,
 }});
+export const SHEEP_BLESSING_ANCHORS = new Float32Array([
+{anchor_text}
+]);
 // groups: BODY=0, HEAD=1, LEGS=2, EYE=3, PETALS=6, HORN=7, AURA=8
 // counts: {counts!r}
 // world bounds: x [{x.min():.3f}, {x.max():.3f}], y [{y.min():.3f}, {y.max():.3f}], z [{z.min():.3f}, {z.max():.3f}]
@@ -218,6 +301,7 @@ export function buildSheepCloud() {{
     positions,
     colors,
     groups,
+    anchors: SHEEP_BLESSING_ANCHORS,
     bounds: {{
       min: [{x.min():.6f}, {y.min():.6f}, {z.min():.6f}],
       max: [{x.max():.6f}, {y.max():.6f}, {z.max():.6f}],

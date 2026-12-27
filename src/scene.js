@@ -369,7 +369,9 @@ vec3 sheepMorph(
         float lift = smoothstep(3.62, 4.18, tf);
         vec3 Bt = B + (headThing ? vec3(0.0, -0.30 * (1.0 - lift), 0.0) : vec3(0.0));
 
-        if (canopy) {
+        // The horn pigment leaves as snow together with the fleece. Only the
+        // star sprite itself bursts; the particle field as a whole does not.
+        if (canopy || star) {
           float fallStart = 0.62 + 0.30 * h4 + (head ? 0.12 : 0.0);
           float fallEnd = fallStart + 0.84 + 0.44 * h2;
           float fs = smoothstep(fallStart, fallEnd, tf);
@@ -388,25 +390,15 @@ vec3 sheepMorph(
             cos(sa * 1.7), sin(sa * 2.3 + 1.0), sin(sa * 1.3)
           ) * (0.17 + 0.14 * h2);
           p = mix(p, ball, gi);
-          p = sheepTurnY(p - vec3(0.0, -1.55, 0.0), 2.7 * sin(3.14159265 * gi)) + vec3(0.0, -1.55, 0.0);
+          p = sheepTurnY(p - vec3(0.0, -1.55, 0.0), 0.85 * sin(3.14159265 * gi))
+            + vec3(0.0, -1.55, 0.0);
 
           float g2 = smoothstep(3.00 + 0.12 * h4, 4.25, tf);
           vec3 p2 = mix(p, Bt, g2);
           p2 += vec3(cos(sa + g2 * 5.5), 0.20 * sin(g2 * 7.0 + h2 * SHEEP_TAU),
-                     sin(sa + g2 * 5.5)) * (0.30 * sin(3.14159265 * g2));
+                     sin(sa + g2 * 5.5)) * (0.12 * sin(3.14159265 * g2));
           posW = p2;
           colW.rgb = mix(colW.rgb, Bc.rgb, g2);
-        } else if (star) {
-          float s1 = smoothstep(0.55, 0.95, tf);
-          vec3 dir = normalize(vec3(h1 * 2.0 - 1.0, h2 * 2.0 - 1.0, 0.7 * (h3 * 2.0 - 1.0) + 0.08));
-          vec3 burst = A + dir * (0.55 + 1.05 * h4);
-          vec3 p = mix(A, burst, s1);
-          float s2 = smoothstep(0.95, 3.25 + 0.35 * h2, tf);
-          p = mix(p, Bt, s2);
-          p += vec3(cos(h3 * SHEEP_TAU + s2 * 7.0), 0.30 * sin(s2 * 8.0 + h1 * SHEEP_TAU),
-                    sin(h3 * SHEEP_TAU + s2 * 7.0)) * (0.34 * sin(3.14159265 * s2));
-          posW = p;
-          colW.rgb = mix(mix(colW.rgb, vec3(1.0, 0.82, 0.44), s1), Bc.rgb, s2);
         } else if (trunk) {
           float gl = smoothstep(2.20 + 0.25 * h1, 4.10 + 0.10 * h2, tf);
           vec3 p = mix(A, B, gl);
@@ -465,6 +457,20 @@ vec3 sheepMorph(
     vec3 spiral = vec3(cos(aa) * rr, yy, sin(aa) * rr);
     spiral += vec3(sin(h3 * SHEEP_TAU + u * 8.0), 0.0, cos(h1 * SHEEP_TAU + u * 8.0))
       * (0.17 * sin(3.14159265 * u));
+    // Only the fleece follows the full helical updraft. Trunk/legs, horn and
+    // eye particles rise on distinct paths: straighter, later, with their
+    // own small arcs. This avoids one global "spin then gather" move.
+    if (!canopy) {
+      spiral = mix(shaken, A, u);
+      if (trunk) {
+        spiral.x += 0.07 * sin(3.14159265 * u) * sin(h1 * SHEEP_TAU + u * 4.0);
+        spiral.z += 0.07 * sin(3.14159265 * u) * cos(h2 * SHEEP_TAU + u * 4.0);
+      } else if (star) {
+        spiral.x += 0.14 * sin(3.14159265 * u) * sin(h1 * SHEEP_TAU + u * 5.0);
+        spiral.z += 0.14 * sin(3.14159265 * u) * cos(h2 * SHEEP_TAU + u * 5.0);
+        spiral.y += 0.20 * sin(3.14159265 * u);
+      }
+    }
     if (u > 0.0) p = mix(shaken, spiral, smoothstep(0.0, 0.05, u));
 
     colW.rgb = mix(Bc.rgb, Ac.rgb, u);
@@ -1024,6 +1030,68 @@ function createOrnamentTextures() {
   };
 }
 
+function createBlessingBloomTexture() {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const center = size / 2;
+  ctx.translate(center, center);
+
+  ctx.globalCompositeOperation = 'lighter';
+  const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, 126);
+  halo.addColorStop(0, 'rgba(255, 244, 208, .28)');
+  halo.addColorStop(0.25, 'rgba(255, 208, 120, .12)');
+  halo.addColorStop(0.6, 'rgba(255, 139, 66, .03)');
+  halo.addColorStop(1, 'rgba(255, 120, 50, 0)');
+  ctx.fillStyle = halo;
+  ctx.fillRect(-center, -center, size, size);
+
+  // A small four-petal wool flower, not another ornament: its petals grow
+  // pale cream to gold at the tip and share the sheep's coral/orange palette.
+  ctx.globalCompositeOperation = 'source-over';
+  for (let petal = 0; petal < 4; petal += 1) {
+    ctx.save();
+    ctx.rotate(petal * TAU / 4 + Math.PI / 4);
+    const petalFill = ctx.createLinearGradient(0, 0, 0, -88);
+    petalFill.addColorStop(0, 'rgba(255, 252, 236, .98)');
+    petalFill.addColorStop(0.5, 'rgba(255, 225, 158, .94)');
+    petalFill.addColorStop(1, 'rgba(255, 145, 74, .64)');
+    ctx.fillStyle = petalFill;
+    ctx.beginPath();
+    ctx.moveTo(0, -6);
+    ctx.bezierCurveTo(-30, -22, -44, -52, -18, -80);
+    ctx.bezierCurveTo(4, -96, 32, -62, 17, -25);
+    ctx.bezierCurveTo(12, -15, 7, -8, 0, -6);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(82, 28, 11, .78)';
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 185, 102, .55)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(0, -17);
+    ctx.quadraticCurveTo(-4, -44, 2, -67);
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.fillStyle = 'rgba(255, 252, 235, .98)';
+  ctx.beginPath();
+  ctx.arc(0, 0, 15, 0, TAU);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(82, 28, 11, .62)';
+  ctx.lineWidth = 4;
+  ctx.stroke();
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = false;
+  return texture;
+}
+
 function createGalaxyTexture() {
   const size = 1024;
   const canvas = document.createElement('canvas');
@@ -1549,6 +1617,68 @@ export class StarScene {
     );
     this.treeGroup.add(this.treePoints);
 
+    // Two interleaved pools of anchors on the wool: even slots grow a golden
+    // blossom for every visitor who lit a star, odd slots hold clickable
+    // greeting-card ornaments. Interleaving gives both layers an even spread
+    // without ever putting a card directly on top of a blossom.
+    const allAnchors = sheepCloud.anchors;
+    const anchorCount = Math.floor(allAnchors.length / 3);
+    this.blessingAnchors = new Float32Array(Math.ceil(anchorCount / 2) * 3);
+    this.cardSheepAnchors = new Float32Array(Math.floor(anchorCount / 2) * 3);
+    let blessingAnchorCount = 0;
+    let cardAnchorCount = 0;
+    for (let index = 0; index < anchorCount; index += 1) {
+      const source = index * 3;
+      const triplet = allAnchors.subarray(source, source + 3);
+      if (index % 2 === 0) {
+        this.blessingAnchors.set(triplet, blessingAnchorCount * 3);
+        blessingAnchorCount += 1;
+      } else {
+        this.cardSheepAnchors.set(triplet, cardAnchorCount * 3);
+        cardAnchorCount += 1;
+      }
+    }
+    this.blessingAnchorCount = blessingAnchorCount;
+    this.cardSheepAnchorCount = cardAnchorCount;
+    this.blessingCount = 0;
+    this.blessingBornAt = new Float32Array(this.blessingAnchorCount);
+    this.blessingColors = new Float32Array(this.blessingAnchorCount * 3);
+    this.blessingBaseColors = new Float32Array(this.blessingAnchorCount * 3);
+    const bloomPalette = ['#ffd76c', '#ffc65a', '#ffa272', '#ff8978', '#ffe8b3', '#7cc9bc'];
+    for (let index = 0; index < this.blessingAnchorCount; index += 1) {
+      const color = new THREE.Color(bloomPalette[(index * 5 + 2) % bloomPalette.length]);
+      this.blessingBaseColors[index * 3] = color.r;
+      this.blessingBaseColors[index * 3 + 1] = color.g;
+      this.blessingBaseColors[index * 3 + 2] = color.b;
+    }
+    this.blessingTexture = createBlessingBloomTexture();
+    this.blessingGeometry = new THREE.BufferGeometry();
+    this.blessingGeometry.setAttribute(
+      'position',
+      new THREE.BufferAttribute(this.blessingAnchors, 3),
+    );
+    this.blessingGeometry.setAttribute(
+      'color',
+      new THREE.BufferAttribute(this.blessingColors, 3),
+    );
+    this.blessingMaterial = new THREE.PointsMaterial({
+      map: this.blessingTexture,
+      size: 0.31,
+      sizeAttenuation: true,
+      vertexColors: true,
+      transparent: true,
+      alphaTest: 0.02,
+      depthTest: false,
+      depthWrite: false,
+      blending: THREE.NormalBlending,
+      fog: false,
+    });
+    this.blessingPoints = new THREE.Points(this.blessingGeometry, this.blessingMaterial);
+    this.blessingPoints.visible = false;
+    this.blessingPoints.frustumCulled = false;
+    this.blessingPoints.renderOrder = 8;
+    this.treeGroup.add(this.blessingPoints);
+
     this.skyBatch = new PointBatch(rng);
     addSky(this.skyBatch, rng);
     this.skyPoints = this.skyBatch.build(this.pointMaterial);
@@ -1896,7 +2026,7 @@ export class StarScene {
 
   findLanternAt(x, y) {
     if (!this.introDone) return null;
-    if (this.sheepForm.active || this.sheepForm.transitioning) return null;
+    if (this.sheepForm.transitioning) return null;
     let closest = null;
     let closestDistance = Infinity;
     const hitRadius = clamp(window.innerHeight * 0.032, 20, 34);
@@ -2107,6 +2237,43 @@ export class StarScene {
     for (const resolve of waiters) resolve(state.active);
   }
 
+  #animateBlessings(sheepPresence, time) {
+    if (this.blessingCount <= 0 || sheepPresence < 0.78) {
+      this.blessingPoints.visible = false;
+      return;
+    }
+    this.blessingPoints.visible = true;
+    const live = Math.min(this.blessingCount, this.blessingAnchorCount);
+    this.blessingGeometry.setDrawRange(0, live);
+    const colors = this.blessingColors;
+    const total = this.blessingAnchorCount;
+    for (let index = 0; index < total; index += 1) {
+      const offset = index * 3;
+      if (index >= live) {
+        colors[offset] = 0;
+        colors[offset + 1] = 0;
+        colors[offset + 2] = 0;
+        continue;
+      }
+      // Farthest-point anchor order grows the blossom carpet from the chest
+      // outward; each new visitor's bloom also pops in from its own age.
+      const grow = smoothstep(
+        0.79 + 0.13 * (index / total),
+        0.88 + 0.10 * (index / total),
+        sheepPresence,
+      );
+      const bornAt = this.blessingBornAt[index];
+      const born = bornAt > 0 ? smoothstep(0, 700, time - bornAt) : 1;
+      const twinkle = 0.72 + 0.28 * Math.sin(this.elapsed * 2.5 + index * 2.399);
+      const gain = grow * born * twinkle;
+      colors[offset] = this.blessingBaseColors[offset] * gain;
+      colors[offset + 1] = this.blessingBaseColors[offset + 1] * gain;
+      colors[offset + 2] = this.blessingBaseColors[offset + 2] * gain;
+    }
+    this.blessingGeometry.attributes.color.needsUpdate = true;
+    this.blessingMaterial.size = 0.42 + 0.08 * Math.min(1, this.blessingCount / 180);
+  }
+
 
   setTimeMood(mood) {
     if (!TIME_BACKGROUNDS[mood]) return;
@@ -2138,11 +2305,32 @@ export class StarScene {
       cream: '#fff0ca',
     };
     const now = performance.now();
+    const sheepSlots = new Map();
+    if (this.cardSheepAnchorCount > 0) {
+      const used = new Set();
+      const ordered = [...cards].sort((a, b) => String(a.id).localeCompare(String(b.id)));
+      for (const card of ordered) {
+        let slot = hashString(`${card.id}:sheep-slot`) % this.cardSheepAnchorCount;
+        let probes = 0;
+        while (used.has(slot) && probes < this.cardSheepAnchorCount) {
+          slot = (slot + 1) % this.cardSheepAnchorCount;
+          probes += 1;
+        }
+        used.add(slot);
+        sheepSlots.set(card.id, slot);
+      }
+    }
     this.cardLanterns = cards.map((card, index) => {
       const transform = lanternTransformFor(card);
       const phase = hashString(`${card.id}:phase`) / 4294967295;
       const ornament = card.ornament ?? 'star';
       const baseScale = transform.baseScale * (ornament === 'star' ? 1 : 1.16);
+      const sheepSlot = sheepSlots.get(card.id) ?? 0;
+      const cardSheepPosition = new THREE.Vector3(
+        this.cardSheepAnchors[sheepSlot * 3] ?? transform.x,
+        this.cardSheepAnchors[sheepSlot * 3 + 1] ?? transform.y,
+        (this.cardSheepAnchors[sheepSlot * 3 + 2] ?? transform.z) + 0.08,
+      );
       const material = new THREE.SpriteMaterial({
         map: this.ornamentTextures[ornament] ?? this.lanternTexture,
         color: new THREE.Color(colors[card.accent] ?? colors.amber),
@@ -2167,12 +2355,35 @@ export class StarScene {
         baseScale,
         emit,
         phase,
+        treePosition: new THREE.Vector3(transform.x, transform.y, transform.z),
+        sheepPosition: cardSheepPosition,
         bornAt: this.introDone && isNew ? now + index * 28 : 0,
         screenX: 0,
         screenY: 0,
         isVisible: false,
       };
     });
+  }
+
+  /**
+   * One golden wool-bloom per visitor who lit a star. More people = a denser,
+   * brighter blossom carpet; the 240-anchor pool fills from the chest outward.
+   */
+  setBlessingCount(count = 0) {
+    const next = Math.max(0, Math.floor(Number(count) || 0));
+    if (next === this.blessingCount) return;
+    const before = this.blessingCount;
+    this.blessingCount = next;
+    if (next > before) {
+      const now = performance.now();
+      const last = Math.min(next, this.blessingAnchorCount);
+      for (let index = Math.max(0, before); index < last; index += 1) {
+        this.blessingBornAt[index] = now;
+      }
+    } else {
+      const last = Math.min(before, this.blessingAnchorCount);
+      for (let index = next; index < last; index += 1) this.blessingBornAt[index] = 0;
+    }
   }
 
   triggerGoldenSnow(duration = 8000) {
@@ -2234,10 +2445,9 @@ export class StarScene {
     const sheepPresence = this.sheepForm.direction > 0
       ? this.sheepForm.progress
       : 1 - this.sheepForm.progress;
-    // The walk-in lanterns and the top-star sprite are not part of the tree
-    // point cloud, so fade those side layers out as soon as the morph leaves
-    // tree form and bring them back only once the tree has re-formed.
-    const treeArtifacts = 1 - smoothstep(0.03, 0.20, sheepPresence);
+    // The top-star sprite is not part of the tree point cloud, so fade it out
+    // as soon as the morph leaves tree form. Card ornaments stay with the
+    // particles and travel to their own blossom anchors on the sheep.
     const starArtifacts = 1 - smoothstep(0.12, 0.34, sheepPresence);
     let starCharge = 1;
     if (this.sheepForm.direction > 0 && this.sheepForm.progress > 0.0001) {
@@ -2329,6 +2539,9 @@ export class StarScene {
       + celebration * 0.06 + introFlare * 0.06;
     this.bloomPass.strength = (this.bloomBaseStrength + introFlare * 0.2 + celebration * 0.08)
       * (1 - 0.45 * sheepPresence);
+    const blessingLevel = Math.min(1, this.blessingCount / Math.max(1, this.blessingAnchorCount));
+    this.bloomPass.strength += 0.04 * blessingLevel * smoothstep(0.8, 0.98, sheepPresence);
+    this.#animateBlessings(sheepPresence, time);
 
     for (const ripple of this.ripples) {
       if (!ripple.active) continue;
@@ -2358,9 +2571,11 @@ export class StarScene {
     this.camera.updateMatrixWorld(true);
     this.scene.updateMatrixWorld(true);
 
-    // Turn every card into a breathing lantern on the tree and remember where
-    // it is on screen so pointer hover/tap can find it without raycasting.
+    // Turn every card into a breathing lantern. It lives on the tree, then
+    // travels onto the wool as a clickable ornament when the sheep takes over.
+    // Remember its screen position for pointer hover/tap hit-testing.
     const projected = new THREE.Vector3();
+    const lanternMove = smoothstep(0.26, 0.92, sheepPresence);
     for (const lantern of this.cardLanterns) {
       const introAppear = this.introDone
         ? 1
@@ -2368,19 +2583,30 @@ export class StarScene {
       const bornAppear = lantern.bornAt
         ? smoothstep(lantern.bornAt, lantern.bornAt + 460, time)
         : 1;
-      const appear = introAppear * bornAppear * treeArtifacts;
+      const appear = introAppear * bornAppear;
       const hovered = lantern.card.id === this.hoveredLanternId;
       const pulse = 0.9 + 0.1 * Math.sin(this.elapsed * 2.15 + lantern.phase * TAU);
+      lantern.sprite.position.lerpVectors(
+        lantern.treePosition,
+        lantern.sheepPosition,
+        lanternMove,
+      );
+      lantern.sprite.position.y += Math.sin(Math.PI * lanternMove) * 0.24;
       lantern.sprite.visible = appear > 0.008;
       lantern.isVisible = appear > 0.55;
       lantern.material.opacity = clamp(
         appear * (0.9 + 0.1 * Math.sin(this.elapsed * 1.7 + lantern.phase * TAU))
-          * (hovered ? 1.05 : 0.94),
+          * (hovered ? 1.05 : 0.94)
+          * (1 - 0.10 * lanternMove),
         0,
         1,
       );
       lantern.sprite.scale.setScalar(
-        Math.max(0.001, lantern.baseScale * appear * pulse * (hovered ? 1.34 : 1)),
+        Math.max(
+          0.001,
+          lantern.baseScale * appear * pulse * (hovered ? 1.34 + 0.30 * lanternMove : 1)
+            * (1 - 0.75 * lanternMove),
+        ),
       );
       if (lantern.sprite.visible) {
         lantern.sprite.getWorldPosition(projected);
@@ -2495,6 +2721,9 @@ export class StarScene {
     this.orbTexture?.dispose();
     Object.values(this.ornamentTextures ?? {}).forEach((texture) => texture.dispose());
     this.cardLanterns?.forEach((lantern) => lantern.material.dispose());
+    this.blessingGeometry?.dispose();
+    this.blessingMaterial?.dispose();
+    this.blessingTexture?.dispose();
     this.rippleGeometry?.dispose();
     this.ripples?.forEach((ripple) => ripple.material.dispose());
     this.galaxyPoints?.geometry.dispose();

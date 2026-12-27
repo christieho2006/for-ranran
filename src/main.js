@@ -373,7 +373,16 @@ function syncTextFor(state) {
       ? '星河暂时没有回应，你的心意已先收好，稍后会自动送出。'
       : '星河暂时没有回应，仍可点亮并写下贺卡，稍后会自动送出。';
   }
-  if (state.cards.length === 0) return '星河正在等第一张贺卡。';
+  if (state.cards.length === 0) {
+    return sheepMorphActive && state.litCount > 0
+      ? '金色的花开在羊毛上，每一朵都是一个点亮的心意。'
+      : '星河正在等第一张贺卡。';
+  }
+  if (sheepMorphActive) {
+    return state.litCount > 0
+      ? `星河里已有 ${state.cards.length} 张贺卡 · 金色小花是点亮的人，点羊身挂饰读信。`
+      : `星河里已有 ${state.cards.length} 张贺卡 · 点羊身挂饰也能读信。`;
+  }
   return `星河里已有 ${state.cards.length} 张贺卡 · 点击树上的小星也能读信。`;
 }
 
@@ -388,6 +397,7 @@ function renderState(state) {
   document.body.classList.toggle('has-lit', state.hasLit);
   elements.lightCount.setAttribute('aria-label', `${state.litCount} 个`);
   scene?.setCardLanterns(state.cards);
+  scene?.setBlessingCount(state.litCount);
   if (window.innerWidth <= 900) window.requestAnimationFrame(updateMobileSafeArea);
 }
 
@@ -998,6 +1008,7 @@ async function toggleSheepForm() {
     elements.sheepBtn.disabled = false;
     elements.sheepBtn.removeAttribute('aria-busy');
     setSheepButtonState(active);
+    elements.syncText.textContent = syncTextFor(store.getSnapshot());
   }
 
   audio.chime(active ? 'heart' : 'card');
