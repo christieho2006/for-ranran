@@ -1867,27 +1867,36 @@ export class StarScene {
     this.sheepStarGroup.add(this.sheepStarPoints);
     this.treeGroup.add(this.sheepStarGroup);
 
-    // The 200th visitor's blessing gets its own tiny front-facing sheep. It
-    // uses the front view's colours and floats beside the big ram's wool.
+    // The 200th visitor's blessing gets its own tiny sheep beside the big ram.
+    // It shares the same 3D coordinates and side/front/back colours, so its
+    // angle always matches the main sheep's angle as the cloud rotates.
     const miniStride = 11;
     const miniCount = Math.ceil(sheepCloud.count / miniStride);
     const miniPositions = new Float32Array(miniCount * 3);
-    const miniColors = new Float32Array(miniCount * 3);
+    this.miniSheepColorSide = new Float32Array(miniCount * 3);
+    this.miniSheepColorFront = new Float32Array(miniCount * 3);
+    this.miniSheepColorBack = new Float32Array(miniCount * 3);
+    this.miniSheepColors = new Float32Array(miniCount * 3);
     for (let index = 0; index < miniCount; index += 1) {
       const source = index * miniStride;
-      // Front-facing little twin: use the front view's horizontal (z) and
-      // colors, with a shallow slice of the side view for its third dimension.
-      miniPositions[index * 3] = sheepCloud.positions[source * 3 + 2];
-      miniPositions[index * 3 + 1] = sheepCloud.positions[source * 3 + 1];
-      miniPositions[index * 3 + 2] = sheepCloud.positions[source * 3] * 0.3;
-      miniColors.set(
+      miniPositions.set(sheepCloud.positions.subarray(source * 3, source * 3 + 3), index * 3);
+      this.miniSheepColorSide.set(
+        sheepCloud.colors.subarray(source * 3, source * 3 + 3),
+        index * 3,
+      );
+      this.miniSheepColorFront.set(
         sheepCloud.frontColors.subarray(source * 3, source * 3 + 3),
         index * 3,
       );
+      this.miniSheepColorBack.set(
+        sheepCloud.backColors.subarray(source * 3, source * 3 + 3),
+        index * 3,
+      );
     }
+    this.miniSheepColors.set(this.miniSheepColorSide);
     this.miniSheepGeometry = new THREE.BufferGeometry();
     this.miniSheepGeometry.setAttribute('position', new THREE.BufferAttribute(miniPositions, 3));
-    this.miniSheepGeometry.setAttribute('color', new THREE.BufferAttribute(miniColors, 3));
+    this.miniSheepGeometry.setAttribute('color', new THREE.BufferAttribute(this.miniSheepColors, 3));
     this.miniSheepMaterial = new THREE.PointsMaterial({
       map: this.orbTexture,
       size: 0.09,
@@ -2434,11 +2443,32 @@ export class StarScene {
     this.miniSheep.visible = miniAppear > 0.01;
     if (this.miniSheep.visible) {
       const narrow = this.layoutCache.mobile || this.layoutCache.compact;
-      this.miniSheep.position.x = narrow ? this.miniSheepMobileX : this.miniSheepBaseX;
+      const besideX = narrow ? this.miniSheepMobileX : this.miniSheepBaseX;
+      const besideZ = 0.62;
+      const angle = this.uniforms.uSheepView.value;
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+      // Cancel the world rotation for its *position* only: the mini stays
+      // beside the main sheep at every angle while inheriting the same
+      // world rotation for its shape. Looking at the main from the front now
+      // also shows the mini from the front, still to its right.
+      this.miniSheep.position.x = cos * besideX - sin * besideZ;
+      this.miniSheep.position.z = sin * besideX + cos * besideZ;
       this.miniSheep.position.y = this.miniSheepBaseY + Math.sin(this.elapsed * 1.4) * 0.045;
       const miniScale = narrow ? this.miniSheepMobileScale : this.miniSheepBaseScale;
       this.miniSheep.scale.setScalar(miniScale * (0.84 + 0.16 * miniAppear));
       this.miniSheepMaterial.opacity = miniAppear;
+      const facing = Math.sin(this.uniforms.uSheepView.value);
+      const viewBlend = smoothstep(0.28, 0.92, Math.abs(facing))
+        * smoothstep(0.82, 0.99, this.uniforms.uSheep.value);
+      const viewColors = facing >= 0
+        ? this.miniSheepColorFront
+        : this.miniSheepColorBack;
+      for (let index = 0; index < this.miniSheepColors.length; index += 1) {
+        this.miniSheepColors[index] = this.miniSheepColorSide[index]
+          + (viewColors[index] - this.miniSheepColorSide[index]) * viewBlend;
+      }
+      this.miniSheepGeometry.attributes.color.needsUpdate = true;
     }
 
     const starCount = Math.min(
