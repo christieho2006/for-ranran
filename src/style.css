@@ -2673,6 +2673,33 @@ body.sound-on .track-tool {
   content: "✦";
 }
 
+.mini-action--sheep {
+  border-color: rgba(255, 143, 114, 0.3);
+  color: #ffc0ab;
+  background: rgba(69, 27, 20, 0.32);
+}
+
+.mini-action--sheep::before {
+  color: #ffb28e;
+  content: "♈";
+}
+
+.mini-action--sheep[aria-pressed="true"] {
+  border-color: rgba(255, 206, 180, 0.62);
+  color: #33140c;
+  background: linear-gradient(132deg, #ffd79f, #ff8f68 58%, #f4b460);
+}
+
+.mini-action--sheep[aria-pressed="true"]::before {
+  color: #5b2616;
+}
+
+.mini-action--sheep:disabled {
+  cursor: wait;
+  opacity: 0.76;
+  transform: none;
+}
+
 .dialog--gift {
   width: 100vw;
   height: 100dvh;

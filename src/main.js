@@ -93,6 +93,7 @@ const elements = {
   giftBtn: byId('giftBtn'),
   giftDialog: byId('giftDialog'),
   doodleBtn: byId('doodleBtn'),
+  sheepBtn: byId('sheepBtn'),
   toast: byId('toast'),
 };
 
@@ -128,6 +129,8 @@ let secretBuffer = '';
 let lastSecretAt = -Infinity;
 let doodleActive = false;
 let lastGiftAt = -Infinity;
+let sheepMorphBusy = false;
+let sheepMorphActive = false;
 
 function formatDate(timestamp) {
   const formatter = new Intl.DateTimeFormat('zh-CN', {
@@ -954,6 +957,62 @@ function triggerDomiGift() {
 
 elements.giftBtn.addEventListener('click', triggerDomiGift);
 
+function setSheepButtonState(active) {
+  sheepMorphActive = Boolean(active);
+  elements.sheepBtn.setAttribute('aria-pressed', String(sheepMorphActive));
+  elements.sheepBtn.setAttribute(
+    'aria-label',
+    sheepMorphActive ? '回到圣诞树粒子形态' : '切换为小羊粒子形态',
+  );
+  elements.sheepBtn.textContent = sheepMorphActive ? '回到圣诞树' : '小羊形态';
+}
+
+async function toggleSheepForm() {
+  if (!scene) {
+    showToast('这片星空还没亮起来，小羊暂时不能出来玩。');
+    return;
+  }
+  if (sheepMorphBusy) return;
+  if (!scene.introDone) scene.skipIntro();
+  if (doodleActive) setDoodleActive(false, { silent: true });
+
+  const next = !scene.sheepFormActive;
+  sheepMorphBusy = true;
+  elements.sheepBtn.disabled = true;
+  elements.sheepBtn.setAttribute('aria-busy', 'true');
+  elements.sheepBtn.textContent = next ? '小羊正在成形…' : '正在变回圣诞树…';
+  hideToast();
+
+  if (next && !reducedMotion) {
+    const starPosition = scene.getTopStarScreenPosition();
+    if (starPosition) fx?.celebrate(starPosition.x, starPosition.y);
+    fx?.giftRain(420);
+    audio.chime('secret');
+  }
+
+  let active = false;
+  try {
+    active = Boolean(await scene.setSheepForm(next));
+  } finally {
+    sheepMorphBusy = false;
+    elements.sheepBtn.disabled = false;
+    elements.sheepBtn.removeAttribute('aria-busy');
+    setSheepButtonState(active);
+  }
+
+  audio.chime(active ? 'heart' : 'card');
+  showToast(
+    reducedMotion
+      ? (active ? '小羊形态已就位。' : '已回到圣诞树。')
+      : (active
+        ? '羊毛成形了 ✦ 再点一次「回到圣诞树」'
+        : '羊毛化作雪花，圣诞树回来了 ✦'),
+    { duration: 3800 },
+  );
+}
+
+elements.sheepBtn.addEventListener('click', toggleSheepForm);
+
 function setDoodleActive(active, { silent = false } = {}) {
   const next = Boolean(active);
   if (next === doodleActive) return;
@@ -1086,10 +1145,12 @@ if (['localhost', '127.0.0.1', '::1'].includes(window.location.hostname)) {
     openPoster,
     setDoodleActive,
     triggerDomiGift,
+    toggleSheepForm,
     applyTimeMood,
     drawCardWithMeteor,
     get currentTimeMood() { return currentTimeMood; },
     get doodleActive() { return doodleActive; },
+    get sheepMorphActive() { return sheepMorphActive; },
     get currentCard() { return currentCard; },
   };
 }

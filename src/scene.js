@@ -3,6 +3,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { buildSheepCloud } from './lib/sheep-cloud.js';
 
 const TAU = Math.PI * 2;
 const FOV = 38;
@@ -257,6 +258,11 @@ class PointBatch {
     geometry.setAttribute('aEmit', new THREE.Float32BufferAttribute(this.emits, 1));
     geometry.setAttribute('aSpan', new THREE.Float32BufferAttribute(this.spans, 1));
     geometry.setAttribute('aShape', new THREE.Float32BufferAttribute(this.shapes, 1));
+    // Only the tree batch is swapped into the ram. Other batches carry the
+    // same attributes with a -1 group so the shared vertex shader skips them.
+    geometry.setAttribute('aSheep', new THREE.Float32BufferAttribute(new Float32Array(this.count * 3), 3));
+    geometry.setAttribute('aSheepColor', new THREE.Float32BufferAttribute(new Float32Array(this.count * 3), 3));
+    geometry.setAttribute('aSheepGroup', new THREE.Float32BufferAttribute(new Float32Array(this.count).fill(-1), 1));
     const points = new THREE.Points(geometry, material);
     points.frustumCulled = false;
     points.matrixAutoUpdate = true;
@@ -269,6 +275,8 @@ uniform float uTime;
 uniform float uBuild;
 uniform float uPixelScale;
 uniform float uMotion;
+uniform float uSheep;
+uniform float uSheepDir;
 
 attribute vec3 aColor;
 attribute float aSize;
@@ -278,10 +286,213 @@ attribute vec3 aBirth;
 attribute float aEmit;
 attribute float aSpan;
 attribute float aShape;
+attribute vec3 aSheep;
+attribute vec3 aSheepColor;
+attribute float aSheepGroup;
 
 varying vec3 vColor;
 varying float vAlpha;
 varying float vShape;
+
+#define SHEEP_TAU 6.283185307179586
+
+vec3 sheepTurnY(vec3 p, float a) {
+  float c = cos(a);
+  float s = sin(a);
+  return vec3(c * p.x - s * p.z, p.y, s * p.x + c * p.z);
+}
+
+vec3 sheepWoolBall(float b) {
+  float a = b / 7.0 * SHEEP_TAU + 0.45;
+  return vec3(cos(a) * 0.92, -1.28 + 0.22 * sin(b * 2.1 + 0.8), sin(a) * 0.34);
+}
+
+/*
+ * Tree -> ram:
+ *   charge light sweep -> star burst -> canopy snow -> 7 wool balls -> ram.
+ * Ram -> tree:
+ *   shake the fleece -> helical updraft -> crown, trunk, ornaments -> light.
+ *
+ * A and B are in the same compact design space as the site's tree (the
+ * shader divides the site scale out again below). This keeps all offsets
+ * easy to compare with the animation notes.
+ */
+vec3 sheepMorph(
+  vec3 AWorld, vec3 BWorld, vec3 ACol, vec3 BCol,
+  float group, float phase, float time, out vec3 outColor
+) {
+  vec3 A = (AWorld - vec3(0.0, 0.27, 0.0)) / 1.42;
+  vec3 B = (BWorld - vec3(0.0, 0.27, 0.0)) / 1.42;
+  vec4 Ac = vec4(ACol, 1.0);
+  vec4 Bc = vec4(BCol, 1.0);
+
+  float seed = phase * 97.13 + 3.71;
+  float h1 = fract(sin(seed) * 43758.5453);
+  float h2 = fract(sin(seed * 1.371 + 8.2) * 43758.5453);
+  float h3 = fract(sin(seed * 1.733 + 19.4) * 43758.5453);
+  float h4 = fract(sin(seed * 2.183 + 31.7) * 43758.5453);
+
+  bool head = group > 0.5 && group < 1.5;
+  bool canopy = group < 1.5 || (group > 5.5 && group < 6.5) || group > 7.5;
+  bool trunk = group > 1.5 && group < 2.5;
+  bool orn = group > 2.5 && group < 5.5;
+  bool star = group > 6.5 && group < 7.5;
+  bool eye = group > 2.5 && group < 4.5;
+  bool bell = group > 4.5 && group < 5.5;
+  bool headThing = head || star || eye;
+  bool glowThing = eye || bell;
+
+  float normY = clamp((A.y + 2.43) / 5.75, 0.0, 1.0);
+  vec3 posW = A;
+  vec4 colW = Ac;
+
+  if (uSheepDir > 0.0) {
+    float tf = uSheep * 4.5;
+
+    if (uSheep > 0.0001) {
+      // Charge: a warm light climbs the cone, baubles brighten, the star blinks.
+      if (tf < 0.90) {
+        float wv = clamp(tf / 0.58, 0.0, 1.0);
+        float lit = smoothstep(-0.05, 0.12, wv - normY);
+        float fade = 1.0 - smoothstep(0.56, 0.90, tf);
+        float gl = lit * fade;
+        colW.rgb = mix(colW.rgb, vec3(1.0, 0.86, 0.55), 0.34 * gl);
+        colW.rgb *= 1.0 + 0.95 * gl;
+        if (orn) colW.rgb += vec3(1.0, 0.54, 0.14) * gl * 0.50;
+        if (star) {
+          float blink = 0.5 + 0.5 * cos(tf * SHEEP_TAU * 3.7);
+          colW.rgb *= 1.0 + 2.2 * blink * (1.0 - smoothstep(0.50, 0.80, tf));
+        }
+      }
+
+      if (tf >= 0.55) {
+        float lift = smoothstep(3.62, 4.18, tf);
+        vec3 Bt = B + (headThing ? vec3(0.0, -0.30 * (1.0 - lift), 0.0) : vec3(0.0));
+
+        if (canopy) {
+          float fallStart = 0.62 + 0.30 * h4 + (head ? 0.12 : 0.0);
+          float fallEnd = fallStart + 0.84 + 0.44 * h2;
+          float fs = smoothstep(fallStart, fallEnd, tf);
+          float sa = h1 * SHEEP_TAU;
+          float sr = sqrt(h2) * 1.65;
+          vec3 snow = vec3(cos(sa) * sr, -2.12 + 0.42 * h3, sin(sa) * sr * 0.55);
+
+          vec3 p = mix(A, snow, fs);
+          p += vec3(sin(sa + tf * 1.5), 0.0, cos(sa * 1.3 + tf * 1.7)) * (0.26 * sin(3.14159265 * fs));
+          p.y -= 0.10 * sin(3.14159265 * fs);
+          colW.rgb = mix(colW.rgb, vec3(1.0, 0.92, 0.80), fs * 0.92);
+          colW.rgb *= 1.0 + 0.24 * fs;
+
+          float gi = smoothstep(2.10 + 0.25 * h3, 2.95 + 0.25 * h4, tf);
+          vec3 ball = sheepWoolBall(floor(h1 * 7.0)) + vec3(
+            cos(sa * 1.7), sin(sa * 2.3 + 1.0), sin(sa * 1.3)
+          ) * (0.17 + 0.14 * h2);
+          p = mix(p, ball, gi);
+          p = sheepTurnY(p - vec3(0.0, -1.55, 0.0), 2.7 * sin(3.14159265 * gi)) + vec3(0.0, -1.55, 0.0);
+
+          float g2 = smoothstep(3.00 + 0.12 * h4, 4.25, tf);
+          vec3 p2 = mix(p, Bt, g2);
+          p2 += vec3(cos(sa + g2 * 5.5), 0.20 * sin(g2 * 7.0 + h2 * SHEEP_TAU),
+                     sin(sa + g2 * 5.5)) * (0.30 * sin(3.14159265 * g2));
+          posW = p2;
+          colW.rgb = mix(colW.rgb, Bc.rgb, g2);
+        } else if (star) {
+          float s1 = smoothstep(0.55, 0.95, tf);
+          vec3 dir = normalize(vec3(h1 * 2.0 - 1.0, h2 * 2.0 - 1.0, 0.7 * (h3 * 2.0 - 1.0) + 0.08));
+          vec3 burst = A + dir * (0.55 + 1.05 * h4);
+          vec3 p = mix(A, burst, s1);
+          float s2 = smoothstep(0.95, 3.25 + 0.35 * h2, tf);
+          p = mix(p, Bt, s2);
+          p += vec3(cos(h3 * SHEEP_TAU + s2 * 7.0), 0.30 * sin(s2 * 8.0 + h1 * SHEEP_TAU),
+                    sin(h3 * SHEEP_TAU + s2 * 7.0)) * (0.34 * sin(3.14159265 * s2));
+          posW = p;
+          colW.rgb = mix(mix(colW.rgb, vec3(1.0, 0.82, 0.44), s1), Bc.rgb, s2);
+        } else if (trunk) {
+          float gl = smoothstep(2.20 + 0.25 * h1, 4.10 + 0.10 * h2, tf);
+          vec3 p = mix(A, B, gl);
+          p += vec3(cos(h3 * SHEEP_TAU + gl * 5.0), 0.20 * sin(gl * 7.0),
+                    sin(h3 * SHEEP_TAU + gl * 5.0)) * (0.24 * sin(3.14159265 * gl));
+          posW = p;
+          colW.rgb = mix(colW.rgb, Bc.rgb, gl);
+        } else if (orn) {
+          float go = smoothstep(1.65 + 0.25 * h2, 3.50 + 0.30 * h1, tf);
+          vec3 p = mix(A, Bt, go);
+          p += vec3(cos(h3 * SHEEP_TAU + go * 6.0), 0.25 * sin(go * 7.0 + h1 * SHEEP_TAU),
+                    sin(h3 * SHEEP_TAU + go * 6.0)) * (0.32 * sin(3.14159265 * go));
+          posW = p;
+          colW.rgb = mix(colW.rgb, Bc.rgb, go);
+        }
+      }
+    }
+
+    if (uSheep > 0.999) {
+      vec3 sc = vec3(0.0, -0.18, 0.0);
+      posW = sc + (posW - sc) * (1.0 + 0.012 * sin(time * 2.15));
+      if (glowThing) colW.rgb *= 1.0 + 0.16 * (0.5 + 0.5 * sin(time * 2.7));
+    }
+  } else {
+    float qtf = uSheep * 4.5;
+
+    float contract = smoothstep(0.0, 0.12, qtf) * (1.0 - smoothstep(0.12, 0.30, qtf));
+    float puff = smoothstep(0.12, 0.32, qtf) * (1.0 - smoothstep(0.42, 0.82, qtf));
+    float sca = 1.0 - 0.045 * contract + 0.060 * puff;
+    vec3 sc = vec3(0.0, -0.18, 0.0);
+    vec3 radial = normalize(B - sc + vec3(0.0001));
+    vec3 shaken = sc + (B - sc) * sca + radial * (0.17 + 0.24 * h1) * puff;
+    shaken += vec3(sin(h2 * SHEEP_TAU + qtf * 6.0), 0.0, cos(h3 * SHEEP_TAU + qtf * 6.0))
+      * (0.12 * puff);
+
+    vec3 p = shaken;
+    float u = 0.0;
+    if (canopy) {
+      u = smoothstep(0.25 + 0.18 * h1, 2.95 + 0.45 * h2, qtf);
+    } else if (trunk) {
+      u = smoothstep(1.50 + 0.20 * h1, 3.35 + 0.15 * h2, qtf);
+    } else if (orn) {
+      u = smoothstep(2.15 + 0.20 * h1, 3.45 + 0.16 * h2, qtf);
+    } else if (star) {
+      u = smoothstep(2.35 + 0.20 * h1, 3.55 + 0.20 * h2, qtf);
+    }
+
+    float r0 = length(shaken.xz);
+    float r1 = length(A.xz);
+    float a0 = atan(shaken.z, shaken.x);
+    float a1 = atan(A.z, A.x);
+    float twist = 1.35 * SHEEP_TAU * sin(3.14159265 * u);
+    float rr = mix(r0, r1, u) + 0.24 * sin(3.14159265 * u) * sin(h2 * SHEEP_TAU + u * 7.0);
+    float aa = mix(a0, a1, u) + twist;
+    float yy = mix(shaken.y, A.y, u) + 0.28 * sin(3.14159265 * u) * sin(h2 * SHEEP_TAU + u * 6.0);
+    vec3 spiral = vec3(cos(aa) * rr, yy, sin(aa) * rr);
+    spiral += vec3(sin(h3 * SHEEP_TAU + u * 8.0), 0.0, cos(h1 * SHEEP_TAU + u * 8.0))
+      * (0.17 * sin(3.14159265 * u));
+    if (u > 0.0) p = mix(shaken, spiral, smoothstep(0.0, 0.05, u));
+
+    colW.rgb = mix(Bc.rgb, Ac.rgb, u);
+    colW.rgb = mix(colW.rgb, vec3(1.0, 0.94, 0.85), 0.24 * puff);
+    posW = p;
+
+    if (qtf > 3.10) {
+      float wv = clamp((qtf - 3.10) / 0.72, 0.0, 1.0);
+      float lit = smoothstep(-0.05, 0.12, wv - normY);
+      float fade = 1.0 - smoothstep(3.88, 4.42, qtf);
+      float gl = lit * fade;
+      colW.rgb = mix(colW.rgb, vec3(1.0, 0.86, 0.55), 0.30 * gl);
+      colW.rgb *= 1.0 + 0.85 * gl;
+      if (orn) colW.rgb += vec3(1.0, 0.54, 0.14) * gl * 0.50;
+    }
+
+    if (star) {
+      float sb = sin(clamp((qtf - 3.85) / 0.65, 0.0, 1.0) * 3.14159265);
+      vec3 sd = normalize(A - vec3(0.0, 2.85, 0.0) + vec3(0.0001));
+      posW += sd * sb * (0.44 + 0.40 * h1);
+      colW.rgb *= 1.0 + 1.30 * sb;
+      colW.rgb += vec3(1.0, 0.72, 0.30) * sb * 0.25;
+    }
+  }
+
+  outColor = colW.rgb;
+  return posW * 1.42 + vec3(0.0, 0.27, 0.0);
+}
 
 void main() {
   float q = clamp((uBuild - aEmit) / aSpan, 0.0, 1.0);
@@ -303,6 +514,15 @@ void main() {
   p.x += arc * cos(aPhase * 25.0) * 0.055 * uMotion;
   p.z += arc * sin(aPhase * 21.0) * 0.055 * uMotion;
 
+  // The tree batch owns the tree<->ram morph; every other batch has group -1
+  // and skips it. The original tree is untouched when uSheep is zero.
+  vec3 morphColor = aColor;
+  if (aSheepGroup > -0.5) {
+    p = sheepMorph(
+      p, aSheep, aColor, aSheepColor, aSheepGroup, aPhase, uTime, morphColor
+    );
+  }
+
   float breathe = sin(uTime * (0.44 + aPhase * 0.34) * uMotion + aPhase * 15.0);
   p.x += breathe * 0.014 * uMotion * settle;
   p.y += cos(uTime * (0.31 + aPhase * 0.28) * uMotion + aPhase * 9.0) * 0.019 * uMotion * settle;
@@ -311,7 +531,7 @@ void main() {
   float wave = 0.5 + 0.5 * sin(uTime * (0.55 + aTwinkle * 1.1) * uMotion + aPhase * 24.0);
   float twinkle = mix(1.0, 0.52 + 0.78 * wave, aTwinkle);
 
-  vColor = aColor;
+  vColor = morphColor;
   vAlpha = smoothstep(0.0, 0.22, q) * twinkle;
   vShape = aShape;
 
@@ -1232,6 +1452,15 @@ export class StarScene {
     this.introCompletedAt = reducedMotion ? -10000 : 0;
     this.introRaw = reducedMotion ? 1 : 0;
     this.buildProgress = reducedMotion ? 1 : 0;
+    this.sheepForm = {
+      active: false,
+      direction: 1,
+      progress: 0,
+      transitioning: false,
+      startedAt: 0,
+      duration: 4,
+      waiters: [],
+    };
 
     this.renderer = new THREE.WebGLRenderer({
       canvas,
@@ -1256,6 +1485,8 @@ export class StarScene {
       uBuild: { value: reducedMotion ? 1 : 0 },
       uPixelScale: { value: 800 },
       uMotion: { value: reducedMotion ? 0.28 : 1 },
+      uSheep: { value: 0 },
+      uSheepDir: { value: 1 },
     };
     this.pointMaterial = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
@@ -1290,6 +1521,39 @@ export class StarScene {
     this.treeBatch.mode = 'tree';
     addTree(this.treeBatch, rng);
     this.treePoints = this.treeBatch.build(this.pointMaterial);
+    // The site tree has 40,090 points. The ram cloud is generated in the same
+    // order (see src/lib/sheep-cloud.js), so this is a true one-to-one morph.
+    const sheepCloud = buildSheepCloud();
+    if (sheepCloud.count !== this.treeBatch.count) {
+      throw new Error(`Sheep cloud mismatch: ${sheepCloud.count} vs ${this.treeBatch.count}`);
+    }
+    // The ram is made of 40k additive points (far denser than the tree cone),
+    // so its colour data is kept softer. Otherwise the wool whites out and
+    // the six-colour palette loses the horn and embroidered petals.
+    for (let index = 0; index < sheepCloud.colors.length; index += 1) {
+      sheepCloud.colors[index] *= 0.55;
+    }
+    // Keep the accents loud against the fleece: bronze-red horns, coral eyes,
+    // golden bell and the embroidered petals get a little extra light.
+    const sheepTint = [0.78, 0.82, 0.80, 1.55, 1.55, 1.55, 1.55, 1.70, 0.95];
+    for (let index = 0; index < sheepCloud.count; index += 1) {
+      const tint = sheepTint[Math.round(sheepCloud.groups[index])] ?? 1;
+      for (let channel = 0; channel < 3; channel += 1) {
+        sheepCloud.colors[index * 3 + channel] *= tint;
+      }
+    }
+    this.treePoints.geometry.setAttribute(
+      'aSheep',
+      new THREE.BufferAttribute(sheepCloud.positions, 3),
+    );
+    this.treePoints.geometry.setAttribute(
+      'aSheepColor',
+      new THREE.BufferAttribute(sheepCloud.colors, 3),
+    );
+    this.treePoints.geometry.setAttribute(
+      'aSheepGroup',
+      new THREE.BufferAttribute(sheepCloud.groups, 1),
+    );
     this.treeGroup.add(this.treePoints);
 
     this.skyBatch = new PointBatch(rng);
@@ -1572,6 +1836,7 @@ export class StarScene {
 
   #isTopStarHit(x, y) {
     if (!this.introDone) return false;
+    if (this.sheepForm.active || this.sheepForm.transitioning) return false;
     const star = this.getTopStarScreenPosition();
     const radius = clamp(Math.min(window.innerWidth, window.innerHeight) * 0.055, 28, 52);
     return Math.hypot(x - star.x, y - star.y) <= radius;
@@ -1638,6 +1903,7 @@ export class StarScene {
 
   findLanternAt(x, y) {
     if (!this.introDone) return null;
+    if (this.sheepForm.active || this.sheepForm.transitioning) return null;
     let closest = null;
     let closestDistance = Infinity;
     const hitRadius = clamp(window.innerHeight * 0.032, 20, 34);
@@ -1805,6 +2071,49 @@ export class StarScene {
     return next;
   }
 
+  get sheepFormActive() {
+    return this.sheepForm.active;
+  }
+
+  /**
+   * Toggle the particle ram. The promise resolves when the four-second morph
+   * lands (or immediately when prefers-reduced-motion is on).
+   */
+  setSheepForm(active) {
+    const next = Boolean(active);
+    const state = this.sheepForm;
+    if (next === state.active && !state.transitioning) return Promise.resolve(next);
+    if (!this.introDone) this.skipIntro();
+
+    state.active = next;
+    state.direction = next ? 1 : -1;
+    state.progress = 0;
+    state.transitioning = true;
+    state.startedAt = this.elapsed;
+    state.duration = this.reducedMotion ? 0 : 4.0;
+
+    this.uniforms.uSheepDir.value = state.direction;
+    this.uniforms.uSheep.value = 0;
+    this.hoveredLanternId = null;
+    this.hoverTopStar = false;
+    this.lastEmptyTap = null;
+    this.rotationVelocity = 0;
+
+    return new Promise((resolve) => {
+      state.waiters.push(resolve);
+      if (state.duration === 0) this.#finishSheepForm();
+    });
+  }
+
+  #finishSheepForm() {
+    const state = this.sheepForm;
+    state.transitioning = false;
+    state.progress = 1;
+    this.uniforms.uSheep.value = 1;
+    const waiters = state.waiters.splice(0);
+    for (const resolve of waiters) resolve(state.active);
+  }
+
 
   setTimeMood(mood) {
     if (!TIME_BACKGROUNDS[mood]) return;
@@ -1921,6 +2230,29 @@ export class StarScene {
     }
     this.uniforms.uBuild.value = this.buildProgress;
 
+    if (this.sheepForm.transitioning) {
+      const sheepState = this.sheepForm;
+      sheepState.progress = sheepState.duration > 0
+        ? clamp((this.elapsed - sheepState.startedAt) / sheepState.duration, 0, 1)
+        : 1;
+      this.uniforms.uSheep.value = sheepState.progress;
+      if (sheepState.progress >= 1) this.#finishSheepForm();
+    }
+    const sheepPresence = this.sheepForm.direction > 0
+      ? this.sheepForm.progress
+      : 1 - this.sheepForm.progress;
+    // The walk-in lanterns and the top-star sprite are not part of the tree
+    // point cloud, so fade those side layers out as soon as the morph leaves
+    // tree form and bring them back only once the tree has re-formed.
+    const treeArtifacts = 1 - smoothstep(0.03, 0.20, sheepPresence);
+    const starArtifacts = 1 - smoothstep(0.12, 0.34, sheepPresence);
+    let starCharge = 1;
+    if (this.sheepForm.direction > 0 && this.sheepForm.progress > 0.0001) {
+      const chargeT = this.sheepForm.progress * 4.5;
+      const blink = 0.5 + 0.5 * Math.cos(chargeT * TAU * 3.7);
+      starCharge += 0.55 * blink * (1 - smoothstep(0.50, 0.80, chargeT));
+    }
+
     const celebration = time < this.celebrateUntil
       ? 1 - (this.celebrateUntil - time) / 1600
       : 0;
@@ -1996,9 +2328,14 @@ export class StarScene {
       + celebration * 0.6 + introFlare * 1.6 + starHoverBoost * 0.7,
     );
     this.starHaloSprite.material.opacity = 0.095 * reveal + celebration * 0.06 + introFlare * 0.1;
+    this.starSprite.scale.multiplyScalar(starArtifacts * starCharge);
+    this.starSprite.material.opacity *= starArtifacts;
+    this.starHaloSprite.scale.multiplyScalar(starArtifacts * starCharge);
+    this.starHaloSprite.material.opacity *= starArtifacts;
     this.galaxyGlow.material.opacity = 0.53 + 0.04 * Math.sin(this.elapsed * 0.5)
       + celebration * 0.06 + introFlare * 0.06;
-    this.bloomPass.strength = this.bloomBaseStrength + introFlare * 0.2 + celebration * 0.08;
+    this.bloomPass.strength = (this.bloomBaseStrength + introFlare * 0.2 + celebration * 0.08)
+      * (1 - 0.45 * sheepPresence);
 
     for (const ripple of this.ripples) {
       if (!ripple.active) continue;
@@ -2038,7 +2375,7 @@ export class StarScene {
       const bornAppear = lantern.bornAt
         ? smoothstep(lantern.bornAt, lantern.bornAt + 460, time)
         : 1;
-      const appear = introAppear * bornAppear;
+      const appear = introAppear * bornAppear * treeArtifacts;
       const hovered = lantern.card.id === this.hoveredLanternId;
       const pulse = 0.9 + 0.1 * Math.sin(this.elapsed * 2.15 + lantern.phase * TAU);
       lantern.sprite.visible = appear > 0.008;
