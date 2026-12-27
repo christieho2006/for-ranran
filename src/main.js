@@ -92,8 +92,10 @@ const elements = {
   timeMood: byId('timeMood'),
   giftBtn: byId('giftBtn'),
   giftDialog: byId('giftDialog'),
+  milestoneDialog: byId('milestoneDialog'),
   doodleBtn: byId('doodleBtn'),
   sheepBtn: byId('sheepBtn'),
+  milestoneSheepBtn: byId('milestoneSheepBtn'),
   toast: byId('toast'),
 };
 
@@ -510,6 +512,7 @@ for (const dialog of [
   elements.cardDialog,
   elements.posterDialog,
   elements.giftDialog,
+  elements.milestoneDialog,
 ]) {
   dialog.addEventListener('close', afterDialogsClosed);
   dialog.addEventListener('click', (event) => {
@@ -530,6 +533,25 @@ document.querySelectorAll('[data-close]').forEach((button) => {
     closeDialog(dialog);
   });
 });
+
+// The 200th unique visitor sees this only after any dialog already on its way
+// (for example their just-posted greeting card) has been closed.
+function queueMilestoneDialog() {
+  const attempt = () => {
+    const otherDialogOpen = [...document.querySelectorAll('dialog[open]')]
+      .some((dialog) => dialog !== elements.milestoneDialog);
+    if (otherDialogOpen) {
+      window.setTimeout(attempt, 180);
+      return;
+    }
+    if (elements.milestoneDialog.open) return;
+    openDialog(elements.milestoneDialog);
+    audio.chime('secret');
+    const star = scene?.getTopStarScreenPosition();
+    if (star) fx?.celebrate(star.x, star.y);
+  };
+  window.setTimeout(attempt, 240);
+}
 
 function openCompose() {
   clearErrors();
@@ -695,6 +717,7 @@ elements.composeForm.addEventListener('submit', async (event) => {
 
   setSubmitting(true, 'card');
   try {
+    const countBefore = store.getSnapshot().litCount;
     const result = await store.addCard(validation.value);
     if (!result.ok) {
       showErrors(result.errors ?? {});
@@ -702,6 +725,7 @@ elements.composeForm.addEventListener('submit', async (event) => {
       return;
     }
     const submittedCard = result.event;
+    const reachedMilestone = countBefore < 200 && result.snapshot.litCount >= 200;
     resetComposeForm();
     setSubmitting(false);
     closeDialog(elements.composeDialog);
@@ -712,6 +736,7 @@ elements.composeForm.addEventListener('submit', async (event) => {
         ? '你的光，已经抵达星河。'
         : '网络有点远，贺卡已先收好，稍后会自动再送一次。',
     });
+    if (reachedMilestone) queueMilestoneDialog();
   } catch (error) {
     console.error('Could not deliver greeting', error);
     setSubmitting(false);
@@ -724,7 +749,9 @@ elements.lightOnlyBtn.addEventListener('click', async () => {
   if (submitting) return;
   setSubmitting(true, 'light');
   try {
+    const countBefore = store.getSnapshot().litCount;
     const result = await store.addLight();
+    const reachedMilestone = countBefore < 200 && result.snapshot.litCount >= 200;
     closeDialog(elements.composeDialog);
     audio.chime('lit', result.snapshot.litCount);
     celebrate();
@@ -734,6 +761,7 @@ elements.lightOnlyBtn.addEventListener('click', async () => {
         : '一颗星已先在你这里亮起，稍后会自动送达。',
       { duration: 4200 },
     );
+    if (reachedMilestone) queueMilestoneDialog();
   } catch (error) {
     console.error('Could not light star', error);
     setSubmitting(false);
@@ -1023,6 +1051,11 @@ async function toggleSheepForm() {
 }
 
 elements.sheepBtn.addEventListener('click', toggleSheepForm);
+elements.milestoneSheepBtn.addEventListener('click', () => {
+  window.setTimeout(() => {
+    if (scene && !scene.sheepFormActive && !sheepMorphBusy) toggleSheepForm();
+  }, 260);
+});
 
 function setDoodleActive(active, { silent = false } = {}) {
   const next = Boolean(active);

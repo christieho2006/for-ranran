@@ -262,6 +262,8 @@ class PointBatch {
     // same attributes with a -1 group so the shared vertex shader skips them.
     geometry.setAttribute('aSheep', new THREE.Float32BufferAttribute(new Float32Array(this.count * 3), 3));
     geometry.setAttribute('aSheepColor', new THREE.Float32BufferAttribute(new Float32Array(this.count * 3), 3));
+    geometry.setAttribute('aSheepColorFront', new THREE.Float32BufferAttribute(new Float32Array(this.count * 3), 3));
+    geometry.setAttribute('aSheepColorBack', new THREE.Float32BufferAttribute(new Float32Array(this.count * 3), 3));
     geometry.setAttribute('aSheepGroup', new THREE.Float32BufferAttribute(new Float32Array(this.count).fill(-1), 1));
     const points = new THREE.Points(geometry, material);
     points.frustumCulled = false;
@@ -277,6 +279,7 @@ uniform float uPixelScale;
 uniform float uMotion;
 uniform float uSheep;
 uniform float uSheepDir;
+uniform float uSheepView;
 
 attribute vec3 aColor;
 attribute float aSize;
@@ -288,6 +291,8 @@ attribute float aSpan;
 attribute float aShape;
 attribute vec3 aSheep;
 attribute vec3 aSheepColor;
+attribute vec3 aSheepColorFront;
+attribute vec3 aSheepColorBack;
 attribute float aSheepGroup;
 
 varying vec3 vColor;
@@ -527,6 +532,15 @@ void main() {
     p = sheepMorph(
       p, aSheep, aColor, aSheepColor, aSheepGroup, aPhase, uTime, morphColor
     );
+    // As the cloud turns, its visible surface swaps from the side painting
+    // to the actual front painting at +90°, and to the back painting at -90°.
+    // The blend only applies at the settled sheep, so the tree morph keeps
+    // its own colour choreography.
+    float facing = sin(uSheepView);
+    float viewBlend = smoothstep(0.28, 0.92, abs(facing))
+      * smoothstep(0.82, 0.99, uSheep);
+    vec3 viewColor = facing >= 0.0 ? aSheepColorFront : aSheepColorBack;
+    morphColor = mix(morphColor, viewColor, viewBlend);
   }
 
   float breathe = sin(uTime * (0.44 + aPhase * 0.34) * uMotion + aPhase * 15.0);
@@ -1092,6 +1106,47 @@ function createBlessingBloomTexture() {
   return texture;
 }
 
+function createFivePointStarTexture() {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const center = size / 2;
+  ctx.translate(center, center);
+
+  const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, 62);
+  halo.addColorStop(0, 'rgba(255, 230, 160, .46)');
+  halo.addColorStop(0.38, 'rgba(255, 183, 86, .18)');
+  halo.addColorStop(1, 'rgba(255, 150, 50, 0)');
+  ctx.fillStyle = halo;
+  ctx.fillRect(-center, -center, size, size);
+
+  ctx.beginPath();
+  for (let point = 0; point < 10; point += 1) {
+    const angle = -Math.PI / 2 + point * Math.PI / 5;
+    const radius = point % 2 === 0 ? 51 : 22;
+    const x = Math.cos(angle) * radius;
+    const y = Math.sin(angle) * radius;
+    if (point === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  const fill = ctx.createRadialGradient(0, -6, 2, 0, 0, 52);
+  fill.addColorStop(0, 'rgba(255, 250, 220, 1)');
+  fill.addColorStop(0.55, 'rgba(255, 211, 115, .98)');
+  fill.addColorStop(1, 'rgba(255, 137, 54, .84)');
+  ctx.fillStyle = fill;
+  ctx.fill();
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = false;
+  return texture;
+}
+
 function createGalaxyTexture() {
   const size = 1024;
   const canvas = document.createElement('canvas');
@@ -1555,6 +1610,7 @@ export class StarScene {
       uMotion: { value: reducedMotion ? 0.28 : 1 },
       uSheep: { value: 0 },
       uSheepDir: { value: 1 },
+      uSheepView: { value: 0 },
     };
     this.pointMaterial = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
@@ -1600,8 +1656,10 @@ export class StarScene {
     // Additive points need one gentle gain so those colours keep their depth
     // instead of washing out into white. We keep it below the old procedural
     // sheep's strength so the painted fleece shading survives.
-    for (let index = 0; index < sheepCloud.colors.length; index += 1) {
-      sheepCloud.colors[index] *= 1.25;
+    for (const field of ['colors', 'frontColors', 'backColors']) {
+      for (let index = 0; index < sheepCloud[field].length; index += 1) {
+        sheepCloud[field][index] *= 1.25;
+      }
     }
     this.treePoints.geometry.setAttribute(
       'aSheep',
@@ -1610,6 +1668,14 @@ export class StarScene {
     this.treePoints.geometry.setAttribute(
       'aSheepColor',
       new THREE.BufferAttribute(sheepCloud.colors, 3),
+    );
+    this.treePoints.geometry.setAttribute(
+      'aSheepColorFront',
+      new THREE.BufferAttribute(sheepCloud.frontColors, 3),
+    );
+    this.treePoints.geometry.setAttribute(
+      'aSheepColorBack',
+      new THREE.BufferAttribute(sheepCloud.backColors, 3),
     );
     this.treePoints.geometry.setAttribute(
       'aSheepGroup',
@@ -1762,6 +1828,88 @@ export class StarScene {
     this.orbTexture = createOrbTexture();
     this.ornamentTextures = createOrnamentTextures();
     this.lanternTexture = this.ornamentTextures.star;
+
+    // From the 240th unique visitor onward, each extra blessing becomes a
+    // five-point star around the ram's feet. Golden-angle placement fills the
+    // ground halo evenly at any prefix count; more people = more stars.
+    this.sheepStarCapacity = 600;
+    const sheepStarPositions = new Float32Array(this.sheepStarCapacity * 3);
+    for (let index = 0; index < this.sheepStarCapacity; index += 1) {
+      const angle = index * 2.399963229728653 + 0.35;
+      const radius = 1.42 + 1.03 * ((index * 0.6180339887498949) % 1);
+      sheepStarPositions[index * 3] = Math.cos(angle) * radius;
+      sheepStarPositions[index * 3 + 1] = TREE_BASE + 0.30 + 0.10 * Math.sin(index * 2.37);
+      sheepStarPositions[index * 3 + 2] = Math.sin(angle) * radius * 0.82;
+    }
+    this.sheepStarTexture = createFivePointStarTexture();
+    this.sheepStarGeometry = new THREE.BufferGeometry();
+    this.sheepStarGeometry.setAttribute(
+      'position',
+      new THREE.BufferAttribute(sheepStarPositions, 3),
+    );
+    this.sheepStarMaterial = new THREE.PointsMaterial({
+      map: this.sheepStarTexture,
+      color: new THREE.Color('#ffe19a'),
+      size: 0.52,
+      sizeAttenuation: true,
+      transparent: true,
+      alphaTest: 0.02,
+      depthTest: false,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      fog: false,
+    });
+    this.sheepStarPoints = new THREE.Points(this.sheepStarGeometry, this.sheepStarMaterial);
+    this.sheepStarPoints.visible = false;
+    this.sheepStarPoints.frustumCulled = false;
+    this.sheepStarPoints.renderOrder = 7;
+    this.sheepStarGroup = new THREE.Group();
+    this.sheepStarGroup.add(this.sheepStarPoints);
+    this.treeGroup.add(this.sheepStarGroup);
+
+    // The 200th visitor's blessing gets its own tiny front-facing sheep. It
+    // uses the front view's colours and floats above the big ram's horns.
+    const miniStride = 11;
+    const miniCount = Math.ceil(sheepCloud.count / miniStride);
+    const miniPositions = new Float32Array(miniCount * 3);
+    const miniColors = new Float32Array(miniCount * 3);
+    for (let index = 0; index < miniCount; index += 1) {
+      const source = index * miniStride;
+      // Front-facing little twin: use the front view's horizontal (z) and
+      // colors, with a shallow slice of the side view for its third dimension.
+      miniPositions[index * 3] = sheepCloud.positions[source * 3 + 2];
+      miniPositions[index * 3 + 1] = sheepCloud.positions[source * 3 + 1];
+      miniPositions[index * 3 + 2] = sheepCloud.positions[source * 3] * 0.3;
+      miniColors.set(
+        sheepCloud.frontColors.subarray(source * 3, source * 3 + 3),
+        index * 3,
+      );
+    }
+    this.miniSheepGeometry = new THREE.BufferGeometry();
+    this.miniSheepGeometry.setAttribute('position', new THREE.BufferAttribute(miniPositions, 3));
+    this.miniSheepGeometry.setAttribute('color', new THREE.BufferAttribute(miniColors, 3));
+    this.miniSheepMaterial = new THREE.PointsMaterial({
+      map: this.orbTexture,
+      size: 0.09,
+      sizeAttenuation: true,
+      vertexColors: true,
+      transparent: true,
+      alphaTest: 0.03,
+      depthTest: false,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      fog: false,
+    });
+    this.miniSheep = new THREE.Points(this.miniSheepGeometry, this.miniSheepMaterial);
+    this.miniSheep.position.set(0, 4.05, 0.62);
+    this.miniSheepBaseScale = 0.25;
+    this.miniSheep.scale.setScalar(this.miniSheepBaseScale);
+    this.miniSheep.visible = false;
+    this.miniSheep.frustumCulled = false;
+    this.miniSheep.renderOrder = 6;
+    this.treeGroup.add(this.miniSheep);
+    this.miniSheepBaseY = this.miniSheep.position.y;
+
     this.clusterOrbs = [0, 1].map((clusterIndex) => {
       const core = new THREE.Sprite(new THREE.SpriteMaterial({
         map: this.orbTexture,
@@ -2243,7 +2391,9 @@ export class StarScene {
       return;
     }
     this.blessingPoints.visible = true;
-    const live = Math.min(this.blessingCount, this.blessingAnchorCount);
+    // 1..239 are blossoms; from the 240th visitor their blessing becomes a
+    // five-point star around the feet instead (see #animateBlessingGifts).
+    const live = Math.min(this.blessingCount, 239, this.blessingAnchorCount);
     this.blessingGeometry.setDrawRange(0, live);
     const colors = this.blessingColors;
     const total = this.blessingAnchorCount;
@@ -2272,6 +2422,30 @@ export class StarScene {
     }
     this.blessingGeometry.attributes.color.needsUpdate = true;
     this.blessingMaterial.size = 0.42 + 0.08 * Math.min(1, this.blessingCount / 180);
+  }
+
+  #animateBlessingGifts(sheepPresence) {
+    const miniAppear = this.blessingCount >= 200
+      ? smoothstep(0.84, 0.99, sheepPresence)
+      : 0;
+    this.miniSheep.visible = miniAppear > 0.01;
+    if (this.miniSheep.visible) {
+      this.miniSheep.position.y = this.miniSheepBaseY + Math.sin(this.elapsed * 1.4) * 0.045;
+      this.miniSheep.scale.setScalar(this.miniSheepBaseScale * (0.84 + 0.16 * miniAppear));
+      this.miniSheepMaterial.opacity = miniAppear;
+    }
+
+    const starCount = Math.min(
+      Math.max(0, this.blessingCount - 239),
+      this.sheepStarCapacity,
+    );
+    const starAppear = starCount > 0 ? smoothstep(0.82, 0.99, sheepPresence) : 0;
+    this.sheepStarPoints.visible = starAppear > 0.01;
+    if (!this.sheepStarPoints.visible) return;
+    this.sheepStarGeometry.setDrawRange(0, starCount);
+    this.sheepStarMaterial.opacity = starAppear;
+    this.sheepStarGroup.rotation.y = this.elapsed * 0.055;
+    this.sheepStarGroup.position.y = Math.sin(this.elapsed * 0.65) * 0.04;
   }
 
 
@@ -2491,6 +2665,7 @@ export class StarScene {
     this.galaxySpin.rotation.y = this.elapsed * (this.reducedMotion ? 0.01 : 0.028)
       + celebration * 0.06 + introFlare * 0.025;
     this.treeGroup.rotation.y = this.reducedMotion ? 0 : Math.sin(this.elapsed * 0.2) * 0.022;
+    this.uniforms.uSheepView.value = this.world.rotation.y + this.treeGroup.rotation.y;
     // Two warm lights climb the cone in opposite directions and leave every
     // particle behind them. They fade as they meet, handing the light to the
     // star at the top.
@@ -2542,6 +2717,7 @@ export class StarScene {
     const blessingLevel = Math.min(1, this.blessingCount / Math.max(1, this.blessingAnchorCount));
     this.bloomPass.strength += 0.04 * blessingLevel * smoothstep(0.8, 0.98, sheepPresence);
     this.#animateBlessings(sheepPresence, time);
+    this.#animateBlessingGifts(sheepPresence);
 
     for (const ripple of this.ripples) {
       if (!ripple.active) continue;
@@ -2724,6 +2900,11 @@ export class StarScene {
     this.blessingGeometry?.dispose();
     this.blessingMaterial?.dispose();
     this.blessingTexture?.dispose();
+    this.sheepStarGeometry?.dispose();
+    this.sheepStarMaterial?.dispose();
+    this.sheepStarTexture?.dispose();
+    this.miniSheepGeometry?.dispose();
+    this.miniSheepMaterial?.dispose();
     this.rippleGeometry?.dispose();
     this.ripples?.forEach((ripple) => ripple.material.dispose());
     this.galaxyPoints?.geometry.dispose();

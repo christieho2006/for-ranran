@@ -802,6 +802,86 @@ dialog.dialog::backdrop {
   width: min(580px, calc(100vw - 32px));
 }
 
+.dialog--milestone {
+  width: min(500px, calc(100vw - 32px));
+}
+
+.milestone {
+  position: relative;
+  padding: 46px clamp(24px, 5vw, 42px) 34px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 205, 145, 0.28);
+  border-radius: 30px;
+  text-align: center;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(255, 163, 64, 0.2), transparent 58%),
+    linear-gradient(160deg, #21120b 0%, #100906 65%, #0b0605 100%);
+  box-shadow: 0 40px 120px rgba(0, 0, 0, 0.68), 0 0 140px rgba(255, 135, 42, 0.12);
+}
+
+.milestone::after {
+  position: absolute;
+  top: 84px;
+  left: 50%;
+  width: 250px;
+  height: 250px;
+  border: 1px solid rgba(255, 199, 119, 0.12);
+  border-radius: 50%;
+  content: "";
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.milestone__eyebrow {
+  margin: 0;
+}
+
+.milestone__number {
+  margin: 18px auto -4px;
+  color: #ffca79;
+  font-family: var(--font-latin);
+  font-size: clamp(92px, 18vw, 168px);
+  font-weight: 500;
+  line-height: 0.8;
+  letter-spacing: 0.02em;
+  text-shadow: 0 0 60px rgba(255, 152, 48, 0.5);
+}
+
+.milestone h2 {
+  margin: 18px 0 14px;
+  color: #fff1d8;
+  font-family: var(--font-serif-cn);
+  font-size: clamp(28px, 4vw, 40px);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
+
+.milestone__copy {
+  max-width: 370px;
+  margin: 0 auto;
+  color: #e9cfb1;
+  font-size: clamp(14px, 1.4vw, 17px);
+  line-height: 1.95;
+  letter-spacing: 0.02em;
+}
+
+.milestone__note {
+  margin: 14px 0 0;
+  color: #b69272;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+
+.milestone__button {
+  margin-top: 24px;
+}
+
+.milestone__close {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+}
+
 .modal__top {
   display: flex;
   align-items: flex-start;

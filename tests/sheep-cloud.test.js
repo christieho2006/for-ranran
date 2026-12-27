@@ -13,6 +13,8 @@ test('sheep cloud has one target for every point in the site tree', () => {
   assert.equal(cloud.count, 40090);
   assert.equal(cloud.positions.length, cloud.count * 3);
   assert.equal(cloud.colors.length, cloud.count * 3);
+  assert.equal(cloud.frontColors.length, cloud.count * 3);
+  assert.equal(cloud.backColors.length, cloud.count * 3);
   assert.equal(cloud.groups.length, cloud.count);
 });
 
@@ -29,7 +31,11 @@ test('sheep cloud keeps the reference silhouette and semantic morph groups', () 
 test('sheep cloud is finite, coloured, and sits in the tree stage bounds', () => {
   const cloud = buildSheepCloud();
   for (const value of cloud.positions) assert.ok(Number.isFinite(value));
-  for (const value of cloud.colors) assert.ok(Number.isFinite(value) && value >= 0 && value <= 1);
+  for (const field of ['colors', 'frontColors', 'backColors']) {
+    for (const value of cloud[field]) {
+      assert.ok(Number.isFinite(value) && value >= 0 && value <= 1);
+    }
+  }
   assert.ok(cloud.bounds.min[0] < -2.8);
   assert.ok(cloud.bounds.max[0] > 2.8);
   assert.ok(cloud.bounds.min[1] < -3);
@@ -37,6 +43,18 @@ test('sheep cloud is finite, coloured, and sits in the tree stage bounds', () =>
   // Front/back view widths give the cloud real barrel depth, not a flat card.
   assert.ok(cloud.bounds.min[2] < -1.8);
   assert.ok(cloud.bounds.max[2] > 1.8);
+});
+
+test('front and back views carry their own real sampled colours', () => {
+  const cloud = buildSheepCloud();
+  let frontDiffers = 0;
+  let backDiffers = 0;
+  for (let index = 0; index < cloud.count; index += 1) {
+    if (cloud.frontColors[index * 3] !== cloud.colors[index * 3]) frontDiffers += 1;
+    if (cloud.backColors[index * 3] !== cloud.colors[index * 3]) backDiffers += 1;
+  }
+  assert.ok(frontDiffers > cloud.count * 0.15);
+  assert.ok(backDiffers > cloud.count * 0.15);
 });
 
 test('blessing anchors are evenly available on the camera-facing wool body', () => {

@@ -34,9 +34,6 @@ SHEEP_COUNT = 40090
 TARGET_WIDTH = 5.7
 TARGET_Y_CENTER = 0.175
 POSITION_QUANT = 4096
-# Keep the front/back depth round without washing out the already-perfect side
-# view: 68% of the full trimmed silhouette width is still a full cloud.
-DEPTH_SCALE = 0.68
 BLESSING_ANCHOR_COUNT = 480
 SEED = 20261228
 
@@ -67,8 +64,10 @@ def build_mask(rgb: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return crop, foreground
 
 
-def other_view_mask(rgb: np.ndarray, box: tuple[int, int, int, int]) -> np.ndarray:
-    """GrabCut the front or back mini view from its sheet cell."""
+def other_view_mask(
+    rgb: np.ndarray, box: tuple[int, int, int, int]
+) -> tuple[np.ndarray, np.ndarray]:
+    """GrabCut the front or back mini view, returning its mask and RGB crop."""
     x0, y0, x1, y1 = box
     crop = rgb[y0:y1, x0:x1].copy()
     h, w = crop.shape[:2]
@@ -91,18 +90,9 @@ def other_view_mask(rgb: np.ndarray, box: tuple[int, int, int, int]) -> np.ndarr
         largest = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
         foreground = np.where(labels == largest, 255, 0).astype(np.uint8)
     ys, xs = np.where(foreground > 0)
-    return foreground[ys.min(): ys.max() + 1, xs.min(): xs.max() + 1] > 128
-
-
-def half_widths(mask: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """World-space half width of every row, top to bottom."""
-    rows = mask.shape[0]
-    result = np.zeros(rows, np.float32)
-    for row in range(rows):
-        xs = np.flatnonzero(mask[row])
-        if xs.size:
-            result[row] = (xs.max() - xs.min() + 1) / 2.0
-    return result
+    top, bottom = ys.min(), ys.max() + 1
+    left, right = xs.min(), xs.max() + 1
+    return foreground[top:bottom, left:right] > 128, crop[top:bottom, left:right].copy()
 
 
 def group_map(mask: np.ndarray, rgb: np.ndarray) -> np.ndarray:
@@ -200,28 +190,71 @@ def main() -> None:
     x = (px - w / 2) * world_scale
     y = (h / 2 - py) * world_scale + TARGET_Y_CENTER
 
-    # ... then real left/right depth from the front and back views on the
-    # sheet. At every height we take the front silhouette's half width for
-    # points on the camera side and the back silhouette's half width for
-    # points behind the centre. Rotating the cloud now shows the round body
-    # from the three-view references instead of a flat side-view cut-out.
-    front_mask = other_view_mask(rgb_full, (50, 850, 395, 1280))
-    back_mask = other_view_mask(rgb_full, (790, 850, 1140, 1280))
-    # Both mini views are drawn at a smaller scale than the main side view.
-    # Convert their half-width rows into the same world units as x/y: a row
-    # index from the side silhouette maps proportionally onto front/back rows.
-    fw = half_widths(front_mask) * (h / front_mask.shape[0]) * (TARGET_WIDTH / w)
-    bw = half_widths(back_mask) * (h / back_mask.shape[0]) * (TARGET_WIDTH / w)
-    row = np.clip(
-        np.rint((py - ys.min()) / (m.shape[0] - 1) * (front_mask.shape[0] - 1)).astype(int),
-        0, front_mask.shape[0] - 1,
+    # ... then real depth from the front and back mini views.  For each side
+    # sample row, take the overlap of the front silhouette and the mirrored
+    # back silhouette, and scatter z across those actual mask pixels.  So a
+    # 90-degree turn reveals the real front silhouette, the other side the
+    # back, rather than a boxy extrusion.  The same z offset indexes the
+    # front/back colour images, letting the shader show each view's real
+    # ears, face, horn curl, petals and tail at the matching rotation.
+    front_mask, front_rgb = other_view_mask(rgb_full, (50, 850, 395, 1280))
+    back_mask, back_rgb = other_view_mask(rgb_full, (790, 850, 1140, 1280))
+    fh, fw_px = front_mask.shape
+    bh, bw_px = back_mask.shape
+    side_px_world = TARGET_WIDTH / w
+    front_px_world = side_px_world * h / fh
+    back_px_world = side_px_world * h / bh
+    cf = (fw_px - 1) / 2.0
+    cb = (bw_px - 1) / 2.0
+    row_front = np.clip(
+        np.rint(py / (m.shape[0] - 1) * (fh - 1)).astype(int), 0, fh - 1
     )
-    z = DEPTH_SCALE * rng.random(SHEEP_COUNT) * np.where(
-        rng.random(SHEEP_COUNT) < 0.5, fw[row], -bw[row]
+    row_back = np.clip(
+        np.rint(py / (m.shape[0] - 1) * (bh - 1)).astype(int), 0, bh - 1
     )
+    allowed_by_side_row: list[np.ndarray] = []
+    front_weights_by_side_row: list[np.ndarray] = []
+    front_luma = (
+        0.2126 * front_rgb[..., 0] + 0.7152 * front_rgb[..., 1]
+        + 0.0722 * front_rgb[..., 2]
+    ).astype(np.float32) / 255.0
+    for side_row in range(h):
+        fr = int(np.clip(round(side_row / (h - 1) * (fh - 1)), 0, fh - 1))
+        br = int(np.clip(round(side_row / (h - 1) * (bh - 1)), 0, bh - 1))
+        offsets = np.flatnonzero(front_mask[fr]) - cf
+        back_x = np.rint(cb - offsets * front_px_world / back_px_world).astype(int)
+        valid = (back_x >= 0) & (back_x < bw_px)
+        valid[valid] &= back_mask[br, back_x[valid]]
+        if not valid.any():
+            raise RuntimeError(f'front/back silhouettes do not overlap at row {side_row}')
+        allowed = offsets[valid]
+        allowed_by_side_row.append(allowed)
+        # The tiny dark eyes and nose are easily lost in 40k additive points.
+        # Give contrast details a little more density, as the brief asks:
+        # the shape comes from particle density and depth, not painted lines.
+        fx = np.rint(cf + allowed).astype(int)
+        lum = front_luma[fr, np.clip(fx, 0, fw_px - 1)]
+        contrast = np.clip((0.34 - lum) / 0.34, 0, 1) ** 1.4
+        weights = 0.85 + 3.4 * contrast
+        front_weights_by_side_row.append(weights / weights.sum())
+    saved_offsets = np.empty(SHEEP_COUNT, np.float32)
+    for side_row in range(h):
+        members = np.flatnonzero(py == side_row)
+        if members.size:
+            allowed = allowed_by_side_row[side_row]
+            weights = front_weights_by_side_row[side_row]
+            saved_offsets[members] = rng.choice(
+                allowed, size=members.size, replace=True, p=weights
+            )
+    z = saved_offsets * front_px_world
+    front_x = np.rint(cf + saved_offsets).astype(int)
+    back_x = np.rint(cb - saved_offsets * front_px_world / back_px_world).astype(int)
+    front_srgb = front_rgb[row_front, front_x]
+    back_srgb = back_rgb[row_back, back_x]
     # small organic puff jitter, enough to break a printed-photo regularity
     x += rng.normal(0, 0.012, SHEEP_COUNT)
     y += rng.normal(0, 0.012, SHEEP_COUNT)
+    z += rng.normal(0, 0.004, SHEEP_COUNT)
 
     colors = im[py, px].astype(np.float32) / 255.0
     # Store the original sRGB bytes; JS does the sRGB -> linear conversion.
@@ -240,15 +273,17 @@ def main() -> None:
 
     position_text = b64(q)
     color_text = b64(srgb)
+    front_color_text = b64(front_srgb)
+    back_color_text = b64(back_srgb)
     group_text = b64(groups)
     # chunk for a readable diff
     chunks = lambda s: ",\n".join(f"  '{s[i:i+140]}'" for i in range(0, len(s), 140))
     counts = {int(g): int((groups == g).sum()) for g in sorted(set(groups.tolist()))}
 
     module = f'''// Generated by tools/build_sheep_cloud.py from docs/reference-sheep.jpg.
-// Do not edit by hand. The cloud is a 40,090-point side-view sheep with depth
-// from the three-view sheet: the side view gives the silhouette and colours,
-// while the front/back half-width profiles give each row real z depth.
+// Do not edit by hand. The cloud is built from the three-view sheet: the side
+// view gives the silhouette, while the front/back masks give real z depth and
+// their own sampled colours. The shader blends the matching view as you turn.
 export const SHEEP_COUNT = {SHEEP_COUNT};
 export const SHEEP_GROUPS = Object.freeze({{
   BODY: 0, HEAD: 1, LEGS: 2, EYE_L: 3, EYE_R: 4, BELL: 5, PETALS: 6, HORN: 7, AURA: 8,
@@ -266,6 +301,12 @@ const POSITION_B64 = [
 const COLOR_B64 = [
 {chunks(color_text)}
 ].join('');
+const FRONT_COLOR_B64 = [
+{chunks(front_color_text)}
+].join('');
+const BACK_COLOR_B64 = [
+{chunks(back_color_text)}
+].join('');
 const GROUP_B64 = [
 {chunks(group_text)}
 ].join('');
@@ -282,6 +323,8 @@ function bytesFromBase64(text) {{
 
 const positionBytes = bytesFromBase64(POSITION_B64);
 const colorBytes = bytesFromBase64(COLOR_B64);
+const frontColorBytes = bytesFromBase64(FRONT_COLOR_B64);
+const backColorBytes = bytesFromBase64(BACK_COLOR_B64);
 const groupBytes = bytesFromBase64(GROUP_B64);
 const quantized = new Int16Array(positionBytes.buffer, positionBytes.byteOffset, SHEEP_COUNT * 3);
 const positions = new Float32Array(SHEEP_COUNT * 3);
@@ -293,6 +336,10 @@ const srgbToLinear = (value) => (value <= 0.04045
 const linearLut = Float32Array.from({{ length: 256 }}, (_, i) => srgbToLinear(i / 255));
 const colors = new Float32Array(SHEEP_COUNT * 3);
 for (let i = 0; i < colorBytes.length; i += 1) colors[i] = linearLut[colorBytes[i]];
+const frontColors = new Float32Array(SHEEP_COUNT * 3);
+for (let i = 0; i < frontColorBytes.length; i += 1) frontColors[i] = linearLut[frontColorBytes[i]];
+const backColors = new Float32Array(SHEEP_COUNT * 3);
+for (let i = 0; i < backColorBytes.length; i += 1) backColors[i] = linearLut[backColorBytes[i]];
 const groups = Float32Array.from(groupBytes);
 
 export function buildSheepCloud() {{
@@ -300,6 +347,8 @@ export function buildSheepCloud() {{
     count: SHEEP_COUNT,
     positions,
     colors,
+    frontColors,
+    backColors,
     groups,
     anchors: SHEEP_BLESSING_ANCHORS,
     bounds: {{
