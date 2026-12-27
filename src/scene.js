@@ -1868,7 +1868,7 @@ export class StarScene {
     this.treeGroup.add(this.sheepStarGroup);
 
     // The 200th visitor's blessing gets its own tiny front-facing sheep. It
-    // uses the front view's colours and floats above the big ram's horns.
+    // uses the front view's colours and floats beside the big ram's wool.
     const miniStride = 11;
     const miniCount = Math.ceil(sheepCloud.count / miniStride);
     const miniPositions = new Float32Array(miniCount * 3);
@@ -1901,8 +1901,11 @@ export class StarScene {
       fog: false,
     });
     this.miniSheep = new THREE.Points(this.miniSheepGeometry, this.miniSheepMaterial);
-    this.miniSheep.position.set(0, 4.05, 0.62);
+    this.miniSheep.position.set(3.28, -1.2, 0.62);
     this.miniSheepBaseScale = 0.25;
+    this.miniSheepBaseX = 3.28;
+    this.miniSheepMobileX = 2.78;
+    this.miniSheepMobileScale = 0.16;
     this.miniSheep.scale.setScalar(this.miniSheepBaseScale);
     this.miniSheep.visible = false;
     this.miniSheep.frustumCulled = false;
@@ -2430,8 +2433,11 @@ export class StarScene {
       : 0;
     this.miniSheep.visible = miniAppear > 0.01;
     if (this.miniSheep.visible) {
+      const narrow = this.layoutCache.mobile || this.layoutCache.compact;
+      this.miniSheep.position.x = narrow ? this.miniSheepMobileX : this.miniSheepBaseX;
       this.miniSheep.position.y = this.miniSheepBaseY + Math.sin(this.elapsed * 1.4) * 0.045;
-      this.miniSheep.scale.setScalar(this.miniSheepBaseScale * (0.84 + 0.16 * miniAppear));
+      const miniScale = narrow ? this.miniSheepMobileScale : this.miniSheepBaseScale;
+      this.miniSheep.scale.setScalar(miniScale * (0.84 + 0.16 * miniAppear));
       this.miniSheepMaterial.opacity = miniAppear;
     }
 
