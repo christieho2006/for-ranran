@@ -22,7 +22,7 @@ test('sheep cloud keeps the reference silhouette and semantic morph groups', () 
   const cloud = buildSheepCloud();
   const counts = new Array(9).fill(0);
   for (const group of cloud.groups) counts[group] += 1;
-  assert.deepEqual(counts, [8645, 8403, 6783, 98, 0, 0, 1064, 14305, 792]);
+  assert.deepEqual(counts, [8731, 8454, 6783, 97, 0, 0, 1023, 14219, 783]);
   assert.equal(SHEEP_GROUPS.BODY, 0);
   assert.equal(SHEEP_GROUPS.HORN, 7);
   assert.equal(SHEEP_GROUPS.AURA, 8);

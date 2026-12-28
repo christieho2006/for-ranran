@@ -95,6 +95,12 @@ def other_view_mask(
     return foreground[top:bottom, left:right] > 128, crop[top:bottom, left:right].copy()
 
 
+def rounded_mask(mask: np.ndarray, sigma: float = 1.8) -> np.ndarray:
+    """Round square mask corners and tiny stair-steps at half contrast."""
+    blurred = cv2.GaussianBlur(mask.astype(np.float32), (0, 0), sigmaX=sigma, sigmaY=sigma)
+    return blurred > 0.5
+
+
 def group_map(mask: np.ndarray, rgb: np.ndarray) -> np.ndarray:
     """Assign the nine semantic groups by shape, colour and location."""
     h, w = mask.shape
@@ -162,11 +168,15 @@ def main() -> None:
     m = mask[by0:by1, bx0:bx1]
     im = crop[by0:by1, bx0:bx1]
     h, w = m.shape
+    m_raw = m.copy()
+    m = rounded_mask(m, 3.2)
     rng = np.random.default_rng(SEED)
 
     dist = cv2.distanceTransform(m.astype(np.uint8), cv2.DIST_L2, 5)
     dist_norm = dist / dist.max()
-    group = group_map(m, im)
+    # Keep semantic groups from the original mask; smoothing is only for the
+    # sampled silhouette (otherwise a wider blur can merge leg/horn regions).
+    group = group_map(m_raw, im)
 
     hsv = cv2.cvtColor(im, cv2.COLOR_RGB2HSV)
     luma = (
@@ -199,6 +209,8 @@ def main() -> None:
     # ears, face, horn curl, petals and tail at the matching rotation.
     front_mask, front_rgb = other_view_mask(rgb_full, (50, 850, 395, 1280))
     back_mask, back_rgb = other_view_mask(rgb_full, (790, 850, 1140, 1280))
+    front_mask = rounded_mask(front_mask, 3.0)
+    back_mask = rounded_mask(back_mask, 3.0)
     fh, fw_px = front_mask.shape
     bh, bw_px = back_mask.shape
     side_px_world = TARGET_WIDTH / w
@@ -266,25 +278,21 @@ def main() -> None:
     # The white head should read as a soft, rounded cone that is clearly
     # narrower than the wool body and the horn curls.  Compress only the head
     # (and its eye points) in depth, tapering from a wider neck to a narrower
-    # crown.  x/y and the wool/horn stay untouched, so the side silhouette
-    # remains the perfectly matched reference view.
+    # crown.  An elliptical width profile keeps the crown round instead of
+    # giving the cone straight triangular sides.
     head_shape = (groups == 1) | (groups == 3)
     head_top = float(y[head_shape].max())
     head_neck = 0.15
-    head_t = np.clip((y[head_shape] - head_neck) / (head_top - head_neck), 0.0, 1.0)
-    head_width = 0.42 + 0.26 * np.power(1.0 - head_t, 1.2)
-    z[head_shape] *= head_width
+    head_t = np.clip((y - head_neck) / (head_top - head_neck), 0.0, 1.0)
+    head_width = 0.36 + 0.30 * np.sqrt(np.maximum(0.0, 1.0 - head_t * head_t))
+    z[head_shape] *= head_width[head_shape]
 
-    # Re-project the front/back colours onto the narrowed head; otherwise the
-    # old horn-edge colours would show inside the new cone.
-    head_front_x = np.clip(
-        np.rint(cf + z[head_shape] / front_px_world).astype(int), 0, fw_px - 1
-    )
-    head_back_x = np.clip(
-        np.rint(cb - z[head_shape] / back_px_world).astype(int), 0, bw_px - 1
-    )
-    front_srgb[head_shape] = front_rgb[row_front[head_shape], head_front_x]
-    back_srgb[head_shape] = back_rgb[row_back[head_shape], head_back_x]
+    # Re-project the front/back colours onto the resampled depth, otherwise
+    # old horn-edge colours would appear inside the new rounded head.
+    front_x = np.clip(np.rint(cf + z / front_px_world).astype(int), 0, fw_px - 1)
+    back_x = np.clip(np.rint(cb - z / back_px_world).astype(int), 0, bw_px - 1)
+    front_srgb = front_rgb[row_front, front_x]
+    back_srgb = back_rgb[row_back, back_x]
 
     positions[:, 2] = z
     q = np.round(positions * POSITION_QUANT).astype("<i2")
