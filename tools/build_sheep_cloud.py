@@ -273,12 +273,6 @@ def main() -> None:
     head_neck = 0.15
     head_t = np.clip((y[head_shape] - head_neck) / (head_top - head_neck), 0.0, 1.0)
     head_width = 0.42 + 0.26 * np.power(1.0 - head_t, 1.2)
-    # A gentle horizontal settle also narrows the side view without
-    # flattening the snout or cheeks.
-    head_center_x = float((x[head_shape].min() + x[head_shape].max()) / 2.0)
-    x[head_shape] = head_center_x + (x[head_shape] - head_center_x) * (
-        0.80 + 0.06 * (1.0 - head_t)
-    )
     z[head_shape] *= head_width
 
     # Re-project the front/back colours onto the narrowed head; otherwise the
@@ -292,7 +286,6 @@ def main() -> None:
     front_srgb[head_shape] = front_rgb[row_front[head_shape], head_front_x]
     back_srgb[head_shape] = back_rgb[row_back[head_shape], head_back_x]
 
-    positions[:, 0] = x
     positions[:, 2] = z
     q = np.round(positions * POSITION_QUANT).astype("<i2")
     anchors = select_blessing_anchors(positions, groups)
